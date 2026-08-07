@@ -3,15 +3,27 @@ from rest_framework.decorators import api_view
 from rest_framework.response import Response
 from django.core.cache import cache
 
-from .services import ExchangeRateService, SUPPORTED_CURRENCIES, BASE_CURRENCY, rate_precision
+from .services import (
+    ExchangeRateService, SUPPORTED_CURRENCIES, BASE_CURRENCY, RATES_ENDPOINT_BASE,
+    compute_cross_rates,
+)
 from .serializers import ExchangeRateSerializer, SingleRateSerializer, ConversionSerializer, HealthSerializer
 
 
 @api_view(['GET'])
 def get_all_rates(request):
-    """Get all supported exchange rates."""
+    """Get all supported exchange rates, quoted against RATES_ENDPOINT_BASE."""
     rates = ExchangeRateService.get_rates()
-    serializer = ExchangeRateSerializer(rates)
+    usd_rates = {**rates['rates'], BASE_CURRENCY: 1.0}
+    cross_rates = compute_cross_rates(usd_rates, RATES_ENDPOINT_BASE)
+
+    serializer = ExchangeRateSerializer({
+        'base': RATES_ENDPOINT_BASE,
+        'timestamp': rates['timestamp'],
+        'rates': cross_rates,
+        'source': rates['source'],
+        'expires_at': rates['expires_at'],
+    })
     return Response(serializer.data)
 
 
@@ -42,16 +54,7 @@ def get_single_rate(request, currency):
     # rates['rates'] is USD-quoted (USD -> currency); add USD itself so it can
     # act as both a queryable base and a target in the cross-rate math below.
     usd_rates = {**rates['rates'], BASE_CURRENCY: 1.0}
-    base_rate = usd_rates[currency]
-
-    cross_rates = {}
-    for other, usd_rate in usd_rates.items():
-        if other == currency:
-            continue
-        if requested_symbols is not None and other not in requested_symbols:
-            continue
-        value = usd_rate / base_rate
-        cross_rates[other] = round(value, rate_precision(other, value))
+    cross_rates = compute_cross_rates(usd_rates, currency, requested_symbols)
 
     serializer = SingleRateSerializer({
         'currency': currency,

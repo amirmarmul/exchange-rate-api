@@ -18,6 +18,12 @@ FALLBACK_RATES = {
 SUPPORTED_CURRENCIES = list(FALLBACK_RATES.keys())
 BASE_CURRENCY = 'USD'
 
+# Base currency /rates/ (get-all) presents its response in. Separate from
+# BASE_CURRENCY, which is the fixed base the upstream API always quotes in —
+# every rate is fetched and cached as USD-quoted regardless of this setting,
+# then converted for display.
+RATES_ENDPOINT_BASE = 'IDR'
+
 # Currencies conventionally quoted to fewer decimal places in FX (JPY pairs
 # use a 0.01 pip vs 0.0001 for most pairs; IDR's value-per-unit is similarly
 # low, so extra decimals add noise, not precision).
@@ -52,6 +58,26 @@ def rate_precision(currency, value=None):
 
     magnitude_precision = MIN_SIGNIFICANT_DIGITS - 1 - magnitude
     return max(base_precision, magnitude_precision)
+
+
+def compute_cross_rates(usd_rates, base_currency, currencies=None):
+    """Re-quote USD-quoted rates against `base_currency` instead.
+
+    `usd_rates` must include BASE_CURRENCY itself (value 1.0) alongside the
+    other supported currencies. Applies rate_precision's magnitude-based
+    widening per target so a low-value-per-unit base (IDR, JPY) doesn't
+    collapse other currencies to 0.
+    """
+    base_rate = usd_rates[base_currency]
+    cross_rates = {}
+    for other, usd_rate in usd_rates.items():
+        if other == base_currency:
+            continue
+        if currencies is not None and other not in currencies:
+            continue
+        value = usd_rate / base_rate
+        cross_rates[other] = round(value, rate_precision(other, value))
+    return cross_rates
 
 
 class ExchangeRateService:
