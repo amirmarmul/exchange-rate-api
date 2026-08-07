@@ -24,13 +24,17 @@ load_dotenv(BASE_DIR / '.env')
 # See https://docs.djangoproject.com/en/4.2/howto/deployment/checklist/
 
 # SECURITY WARNING: keep the secret key used in production secret!
-SECRET_KEY = 'django-insecure-70g(%p33m4&=d!9vgm_!l5c3a!#-rpp)$j=#7yh$fd=t6wzwd#'
+# Now that the API issues real user credentials (API keys), a hardcoded key
+# checked into git is no longer acceptable — externalized to the env var
+# docker-compose.yml already declares (previously unused by this file). The
+# fallback below is dev-only, used if SECRET_KEY isn't set at all.
+SECRET_KEY = os.environ.get('SECRET_KEY', 'django-insecure-dev-only-do-not-use-in-production')
 
 # SECURITY WARNING: don't run with debug turned on in production!
 # Defaults to False (secure by default) if DEBUG isn't set at all.
 DEBUG = os.environ.get('DEBUG', 'False') == 'True'
 
-ALLOWED_HOSTS = ['*']
+ALLOWED_HOSTS = os.environ.get('ALLOWED_HOSTS', 'localhost,127.0.0.1').split(',')
 
 
 # Application definition
@@ -46,6 +50,7 @@ INSTALLED_APPS = [
     'drf_spectacular',
     'drf_spectacular_sidecar',
     'rates',
+    'accounts',
 ]
 
 MIDDLEWARE = [
@@ -134,14 +139,36 @@ DEFAULT_AUTO_FIELD = 'django.db.models.BigAutoField'
 
 # Django REST Framework
 REST_FRAMEWORK = {
+    # APIKeyAuthentication runs first so a valid key populates request.user;
+    # SessionAuthentication is kept only so staff can still use the
+    # browsable API/admin via a logged-in session.
+    'DEFAULT_AUTHENTICATION_CLASSES': [
+        'accounts.authentication.APIKeyAuthentication',
+        'rest_framework.authentication.SessionAuthentication',
+    ],
+    # AnonRateThrottle and UserRateThrottle key on request.user.is_authenticated
+    # and skip themselves for the other case, so listing both here gives
+    # guest/Starter tiering for free once auth resolves request.user —
+    # no custom throttle classes needed. 'registration' is a separate scope
+    # used only by the register endpoint (see accounts/views.py).
     'DEFAULT_THROTTLE_CLASSES': [
         'rest_framework.throttling.AnonRateThrottle',
+        'rest_framework.throttling.UserRateThrottle',
     ],
     'DEFAULT_THROTTLE_RATES': {
-        'anon': '100/hour',
+        'anon': '10/hour',
+        'user': '100/hour',
+        'registration': '5/day',
+        'email-verification': '20/hour',
     },
     'DEFAULT_SCHEMA_CLASS': 'drf_spectacular.openapi.AutoSchema',
 }
+
+# Verification emails (Section 4b of the tiering PRD). Console backend for
+# now — dumps to server logs rather than delivering real mail; swap to
+# smtp.EmailBackend with real credentials before onboarding real users.
+EMAIL_BACKEND = 'django.core.mail.backends.console.EmailBackend'
+DEFAULT_FROM_EMAIL = 'noreply@exchange-rate-api.local'
 
 # drf-spectacular (OpenAPI schema + Swagger UI)
 SPECTACULAR_SETTINGS = {

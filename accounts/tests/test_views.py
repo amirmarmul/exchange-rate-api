@@ -1,0 +1,126 @@
+"""Integration tests for accounts/views.py via DRF's APIClient."""
+from unittest.mock import patch
+
+from django.contrib.auth.models import User
+from django.core import mail, signing
+from django.core.cache import cache
+from django.test import override_settings
+from rest_framework.test import APITestCase
+
+from accounts.models import Profile, APIKey
+from accounts.views import VERIFICATION_SALT
+
+# Isolates from the real Redis instance the dev container uses, same
+# rationale as rates/tests/test_views.py.
+LOCMEM_CACHE = override_settings(CACHES={
+    'default': {'BACKEND': 'django.core.cache.backends.locmem.LocMemCache'}
+})
+# NOTE: overriding REST_FRAMEWORK's DEFAULT_THROTTLE_RATES via
+# override_settings does NOT work — see the note in rates/tests/test_views.py
+# for why DRF is deaf to it. Patching allow_request directly disables
+# throttling for tests that aren't exercising it (these just want
+# correctness of registration/verification, not rate-limit behavior).
+# Started per-test rather than as a class decorator since unittest.mock.patch
+# injects the mock as an extra positional arg into every test method when
+# used that way.
+def _disable_throttling(testcase):
+    patcher = patch('rest_framework.throttling.SimpleRateThrottle.allow_request', return_value=True)
+    patcher.start()
+    testcase.addCleanup(patcher.stop)
+
+
+@LOCMEM_CACHE
+class RegisterViewTests(APITestCase):
+
+    def setUp(self):
+        cache.clear()
+        self.addCleanup(cache.clear)
+        _disable_throttling(self)
+
+    def test_creates_user_profile_and_active_key(self):
+        response = self.client.post('/api/v1/register/', {'email': 'new@example.com'}, format='json')
+        self.assertEqual(response.status_code, 201)
+        self.assertEqual(response.data['email'], 'new@example.com')
+        self.assertEqual(response.data['tier'], 'starter')
+        self.assertFalse(response.data['email_verified'])
+        self.assertIn('api_key', response.data)
+        self.assertIn('trial_expires_at', response.data)
+
+        user = User.objects.get(email='new@example.com')
+        self.assertTrue(Profile.objects.filter(user=user).exists())
+        self.assertTrue(APIKey.objects.filter(user=user, key=response.data['api_key'], is_active=True).exists())
+
+    def test_email_is_normalized_to_lowercase(self):
+        response = self.client.post('/api/v1/register/', {'email': 'Mixed@Example.com'}, format='json')
+        self.assertEqual(response.status_code, 201)
+        self.assertEqual(response.data['email'], 'mixed@example.com')
+
+    def test_duplicate_email_rejected(self):
+        self.client.post('/api/v1/register/', {'email': 'dup@example.com'}, format='json')
+        response = self.client.post('/api/v1/register/', {'email': 'dup@example.com'}, format='json')
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(response.data['error'], 'email_already_registered')
+
+    def test_invalid_email_rejected(self):
+        response = self.client.post('/api/v1/register/', {'email': 'not-an-email'}, format='json')
+        self.assertEqual(response.status_code, 400)
+
+    def test_missing_email_rejected(self):
+        response = self.client.post('/api/v1/register/', {}, format='json')
+        self.assertEqual(response.status_code, 400)
+
+    def test_sends_verification_email(self):
+        self.client.post('/api/v1/register/', {'email': 'mailtest@example.com'}, format='json')
+        self.assertEqual(len(mail.outbox), 1)
+        self.assertIn('mailtest@example.com', mail.outbox[0].to)
+        self.assertIn('verify-email', mail.outbox[0].body)
+
+
+@LOCMEM_CACHE
+@patch.dict('rest_framework.throttling.SimpleRateThrottle.THROTTLE_RATES', {'registration': '3/day'})
+class RegisterThrottleTests(APITestCase):
+
+    def setUp(self):
+        cache.clear()
+        self.addCleanup(cache.clear)
+
+    def test_throttled_after_scope_limit_exceeded(self):
+        for i in range(3):
+            response = self.client.post('/api/v1/register/', {'email': f'throttle{i}@example.com'}, format='json')
+            self.assertEqual(response.status_code, 201)
+
+        response = self.client.post('/api/v1/register/', {'email': 'throttle-over@example.com'}, format='json')
+        self.assertEqual(response.status_code, 429)
+
+
+@LOCMEM_CACHE
+class VerifyEmailViewTests(APITestCase):
+
+    def setUp(self):
+        cache.clear()
+        self.addCleanup(cache.clear)
+        _disable_throttling(self)
+        self.user = User.objects.create(username='verify@example.com', email='verify@example.com')
+        self.profile = Profile.objects.create(user=self.user, email_verified=False)
+
+    def _token(self):
+        return signing.dumps({'user_id': self.user.pk}, salt=VERIFICATION_SALT)
+
+    def test_valid_token_marks_verified(self):
+        response = self.client.get(f'/api/v1/verify-email/{self._token()}/')
+        self.assertEqual(response.status_code, 200)
+        self.assertTrue(response.data['email_verified'])
+
+        self.profile.refresh_from_db()
+        self.assertTrue(self.profile.email_verified)
+
+    def test_invalid_token_rejected(self):
+        response = self.client.get('/api/v1/verify-email/not-a-real-token/')
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(response.data['error'], 'invalid_token')
+
+    def test_verifying_twice_is_idempotent(self):
+        token = self._token()
+        self.client.get(f'/api/v1/verify-email/{token}/')
+        response = self.client.get(f'/api/v1/verify-email/{token}/')
+        self.assertEqual(response.status_code, 200)

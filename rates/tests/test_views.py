@@ -18,25 +18,34 @@ FIXED_RATES = {
     'expires_at': '2026-01-01T01:00:00Z',
 }
 
-# The anon throttle and the rates cache both live in the same Redis instance
-# the dev container uses for live manual testing. Isolate the whole module
-# on an in-memory cache so running the suite can't clobber that state or
-# trip the 100/hour throttle across repeated test runs.
+# The anon/user throttles and the rates cache both live in the same Redis
+# instance the dev container uses for live manual testing. Isolate the whole
+# module on an in-memory cache so running the suite can't clobber that state
+# or trip the throttle across repeated test runs.
 LOCMEM_CACHE = override_settings(CACHES={
     'default': {'BACKEND': 'django.core.cache.backends.locmem.LocMemCache'}
 })
-NO_THROTTLE = override_settings(REST_FRAMEWORK={
-    'DEFAULT_THROTTLE_CLASSES': [],
-    'DEFAULT_THROTTLE_RATES': {},
-    'DEFAULT_SCHEMA_CLASS': 'drf_spectacular.openapi.AutoSchema',
-})
+# NOTE: override_settings(REST_FRAMEWORK=...) does NOT work for throttling —
+# DRF bakes DEFAULT_THROTTLE_CLASSES/DEFAULT_THROTTLE_RATES into class
+# attributes (APIView.throttle_classes, SimpleRateThrottle.THROTTLE_RATES)
+# the first time rest_framework's modules are imported, which happens once
+# at process start, long before any override_settings context runs.
+# Patching allow_request directly on the shared base class is what actually
+# disables throttling for these tests, regardless of the live guest/Starter
+# rates configured in settings.py. Started per-test (not as a class
+# decorator) since unittest.mock.patch injects the mock as an extra
+# positional arg when used that way, which none of these tests want.
+def _disable_throttling(testcase):
+    patcher = patch('rest_framework.throttling.SimpleRateThrottle.allow_request', return_value=True)
+    patcher.start()
+    testcase.addCleanup(patcher.stop)
 
 
 @LOCMEM_CACHE
-@NO_THROTTLE
 class GetAllRatesViewTests(APITestCase):
 
     def setUp(self):
+        _disable_throttling(self)
         patcher = patch.object(ExchangeRateService, 'get_rates', return_value=FIXED_RATES)
         patcher.start()
         self.addCleanup(patcher.stop)
@@ -58,10 +67,10 @@ class GetAllRatesViewTests(APITestCase):
 
 
 @LOCMEM_CACHE
-@NO_THROTTLE
 class GetSingleRateViewTests(APITestCase):
 
     def setUp(self):
+        _disable_throttling(self)
         patcher = patch.object(ExchangeRateService, 'get_rates', return_value=FIXED_RATES)
         patcher.start()
         self.addCleanup(patcher.stop)
@@ -97,10 +106,10 @@ class GetSingleRateViewTests(APITestCase):
 
 
 @LOCMEM_CACHE
-@NO_THROTTLE
 class ConvertCurrencyViewTests(APITestCase):
 
     def setUp(self):
+        _disable_throttling(self)
         patcher = patch.object(ExchangeRateService, 'get_rates', return_value=FIXED_RATES)
         patcher.start()
         self.addCleanup(patcher.stop)
@@ -157,8 +166,10 @@ class ConvertCurrencyViewTests(APITestCase):
 
 
 @LOCMEM_CACHE
-@NO_THROTTLE
 class HealthCheckViewTests(APITestCase):
+
+    def setUp(self):
+        _disable_throttling(self)
 
     def tearDown(self):
         cache.clear()
@@ -179,10 +190,12 @@ class HealthCheckViewTests(APITestCase):
 
 
 @LOCMEM_CACHE
-@NO_THROTTLE
 class OpenApiSchemaTests(APITestCase):
     """Regression coverage for #11: manually-parsed query params must be
     declared in the schema, not just work at runtime."""
+
+    def setUp(self):
+        _disable_throttling(self)
 
     def test_schema_is_valid_and_declares_query_params(self):
         response = self.client.get('/api/schema/?format=json')

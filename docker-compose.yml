@@ -8,8 +8,8 @@ services:
       - "8000:8000"
     environment:
       - DEBUG=False
-      - ALLOWED_HOSTS=localhost,127.0.0.1,*
-      - SECRET_KEY=your-secret-key-here
+      - ALLOWED_HOSTS=localhost,127.0.0.1
+      - SECRET_KEY=IfIS7oK4gxQqiMERC4A-gFocLo45SDV6WM0QP7BNwxDx0KlhodpHub0ODeXjhT6huJ4
     volumes:
       - .:/app
     command: gunicorn config.wsgi:application --bind 0.0.0.0:8000 --workers 4 --reload
