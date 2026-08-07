@@ -96,6 +96,15 @@ Expected response:
 }
 ```
 
+## Always-Running Setup
+
+The API is configured to stay up 24/7 on this machine with no manual restarts:
+
+- **`restart: always`** on both `web` and `redis` services in `docker-compose.yml` — Docker restarts either container automatically if it crashes or exits, and restarts it again after the machine reboots (regardless of whether it was manually stopped before shutdown).
+- **Docker daemon starts on boot** — `systemctl is-enabled docker` is already `enabled` on this machine, so `dockerd` comes up automatically at boot and re-launches any container with a `restart: always` policy.
+
+Net effect: once `./deploy.sh` has been run once, the API survives crashes, container restarts, and full PC reboots with zero manual steps. No alerting is configured — check status manually via `docker-compose ps` or `curl http://localhost:8000/api/v1/health/`.
+
 ## Docker Management
 
 ### View running containers
