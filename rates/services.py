@@ -1,3 +1,4 @@
+import math
 import requests
 from django.core.cache import cache
 from datetime import datetime, timedelta
@@ -24,10 +25,33 @@ LOW_PRECISION_CURRENCIES = {'JPY', 'IDR'}
 DEFAULT_RATE_PRECISION = 4
 LOW_RATE_PRECISION = 2
 
+# Floor on how many significant digits a rate keeps once magnitude-based
+# widening kicks in (see rate_precision below).
+MIN_SIGNIFICANT_DIGITS = 4
 
-def rate_precision(currency):
-    """Decimal places to round an exchange rate to, based on FX convention."""
-    return LOW_RATE_PRECISION if currency in LOW_PRECISION_CURRENCIES else DEFAULT_RATE_PRECISION
+
+def rate_precision(currency, value=None):
+    """Decimal places to round an exchange rate to.
+
+    Starts from the static FX-convention baseline (JPY/IDR to 2dp, everything
+    else to 4dp). If `value` is given and its magnitude is small enough that
+    the baseline would round it away to 0 — e.g. IDR or JPY as the *base*
+    makes a low-value-per-unit target like EUR a tiny fraction — widen the
+    precision to keep at least MIN_SIGNIFICANT_DIGITS significant digits
+    instead. The baseline always acts as a floor, so normal-magnitude rates
+    are unaffected.
+    """
+    base_precision = LOW_RATE_PRECISION if currency in LOW_PRECISION_CURRENCIES else DEFAULT_RATE_PRECISION
+
+    if not value:
+        return base_precision
+
+    magnitude = math.floor(math.log10(abs(value)))
+    if magnitude >= 0:
+        return base_precision
+
+    magnitude_precision = MIN_SIGNIFICANT_DIGITS - 1 - magnitude
+    return max(base_precision, magnitude_precision)
 
 
 class ExchangeRateService:

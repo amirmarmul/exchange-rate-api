@@ -44,11 +44,14 @@ def get_single_rate(request, currency):
     usd_rates = {**rates['rates'], BASE_CURRENCY: 1.0}
     base_rate = usd_rates[currency]
 
-    cross_rates = {
-        other: round(usd_rate / base_rate, rate_precision(other))
-        for other, usd_rate in usd_rates.items()
-        if other != currency and (requested_symbols is None or other in requested_symbols)
-    }
+    cross_rates = {}
+    for other, usd_rate in usd_rates.items():
+        if other == currency:
+            continue
+        if requested_symbols is not None and other not in requested_symbols:
+            continue
+        value = usd_rate / base_rate
+        cross_rates[other] = round(value, rate_precision(other, value))
 
     serializer = SingleRateSerializer({
         'currency': currency,
