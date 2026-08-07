@@ -211,3 +211,61 @@ class OpenApiSchemaTests(APITestCase):
             p['name'] for p in schema['paths']['/api/v1/rates/{currency}/']['get'].get('parameters', [])
         }
         self.assertIn('symbols', single_rate_params)
+
+
+FIXED_RATES_WITH_APAC = {
+    'base': BASE_CURRENCY,
+    'timestamp': '2026-01-01T00:00:00Z',
+    'rates': {
+        'EUR': 0.867, 'GBP': 0.743, 'JPY': 158.21, 'SGD': 1.28, 'IDR': 17936.3,
+        'AUD': 1.42, 'KRW': 1423.48, 'PHP': 60.81,
+    },
+    'source': 'exchangerate-api.com',
+    'expires_at': '2026-01-01T01:00:00Z',
+}
+
+
+@LOCMEM_CACHE
+class APACCurrencyEndpointTests(APITestCase):
+    """End-to-end coverage for the 9-currency APAC addition, per spec:
+    new currencies must appear in /rates/, work as a base in
+    /rates/{currency}/, and work in /convert/."""
+
+    def setUp(self):
+        _disable_throttling(self)
+        patcher = patch.object(ExchangeRateService, 'get_rates', return_value=FIXED_RATES_WITH_APAC)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def test_new_currencies_appear_in_get_all_rates(self):
+        response = self.client.get('/api/v1/rates/')
+        self.assertEqual(response.status_code, 200)
+        for currency in ('AUD', 'KRW', 'PHP'):
+            self.assertIn(currency, response.data['rates'])
+            self.assertNotEqual(response.data['rates'][currency], 0.0)
+
+    def test_new_currency_can_be_base(self):
+        response = self.client.get('/api/v1/rates/AUD/')
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data['currency'], 'AUD')
+        self.assertIn('USD', response.data['rate'])
+        self.assertIn('IDR', response.data['rate'])
+
+    def test_krw_as_base_does_not_collapse_targets(self):
+        # KRW is ~1423/USD, the same low-value-per-unit shape as IDR/JPY —
+        # exercises the same widening path #7 fixed for those.
+        response = self.client.get('/api/v1/rates/KRW/')
+        self.assertEqual(response.status_code, 200)
+        self.assertNotEqual(response.data['rate']['EUR'], 0.0)
+
+    def test_new_currency_usable_in_convert(self):
+        response = self.client.get('/api/v1/convert/?pair=USDAUD&amount=100')
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data['to_currency'], 'AUD')
+        self.assertEqual(response.data['result'], round(100 * 1.42, 2))
+
+    def test_convert_between_two_new_currencies(self):
+        response = self.client.get('/api/v1/convert/?pair=AUDPHP')
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data['from_currency'], 'AUD')
+        self.assertEqual(response.data['to_currency'], 'PHP')

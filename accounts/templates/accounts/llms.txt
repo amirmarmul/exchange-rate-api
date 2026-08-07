@@ -1,6 +1,6 @@
 # Exchange Rate API
 
-Live currency exchange rates, conversion, and health monitoring for USD, EUR, GBP, JPY, SGD, IDR.
+Live currency exchange rates, conversion, and health monitoring for USD, EUR, GBP, JPY, SGD, IDR, AUD, NZD, HKD, CNY, INR, KRW, MYR, THB, PHP.
 
 ## Endpoints (base: {{ request.scheme }}://{{ request.get_host }}/api/v1/)
 

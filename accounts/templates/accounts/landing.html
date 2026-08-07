@@ -50,7 +50,8 @@
 <h1>Exchange Rate API</h1>
 <p>
   Live currency exchange rates, conversion, and health monitoring for
-  USD, EUR, GBP, JPY, SGD, and IDR. No signup required to start —
+  USD, EUR, GBP, JPY, SGD, IDR, AUD, NZD, HKD, CNY, INR, KRW, MYR, THB, and PHP.
+  No signup required to start —
   <a href="{% url 'portal-register' %}">register</a> for a higher rate limit
   when you need it.
 </p>
@@ -76,8 +77,8 @@ curl {{ request.scheme }}://{{ request.get_host }}/api/v1/rates/ -H "X-API-Key: 
 
 <div class="bento">
   <div class="card highlight">
-    <h3>6 currencies</h3>
-    <p>USD, EUR, GBP, JPY, SGD, IDR — live rates, updated hourly.</p>
+    <h3>15 currencies</h3>
+    <p>USD, EUR, GBP, JPY, SGD, IDR, AUD, NZD, HKD, CNY, INR, KRW, MYR, THB, PHP — live rates, updated hourly.</p>
   </div>
   <div class="card">
     <h3>Any pair conversion</h3>

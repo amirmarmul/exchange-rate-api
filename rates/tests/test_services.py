@@ -6,10 +6,14 @@ from django.test import TestCase, override_settings
 from rates.services import (
     ExchangeRateService,
     FALLBACK_RATES,
+    SUPPORTED_CURRENCIES,
     BASE_CURRENCY,
+    LOW_PRECISION_CURRENCIES,
     rate_precision,
     compute_cross_rates,
 )
+
+APAC_CURRENCIES = {'AUD', 'NZD', 'HKD', 'CNY', 'INR', 'KRW', 'MYR', 'THB', 'PHP'}
 
 # Isolates cache-backed tests from the real Redis instance the dev container
 # uses, so running tests never clobbers the live cached rates or throttle
@@ -24,6 +28,7 @@ class RatePrecisionTests(TestCase):
     def test_low_precision_currencies_default_to_2dp(self):
         self.assertEqual(rate_precision('JPY'), 2)
         self.assertEqual(rate_precision('IDR'), 2)
+        self.assertEqual(rate_precision('KRW'), 2)  # grouped with JPY/IDR: large value-per-unit
 
     def test_other_currencies_default_to_4dp(self):
         self.assertEqual(rate_precision('EUR'), 4)
@@ -172,3 +177,36 @@ class ExchangeRateServiceFallbackChainTests(TestCase):
 
         ExchangeRateService.get_rates()
         mock_get.assert_not_called()
+
+
+@LOCMEM_CACHE
+class APACCurrencyExpansionTests(TestCase):
+    """The 9-currency APAC addition: all 15 currencies must have a fallback
+    value and be listed as supported, with KRW grouped for low precision
+    like JPY/IDR."""
+
+    def setUp(self):
+        from django.core.cache import cache
+        cache.clear()
+        self.addCleanup(cache.clear)
+
+    def test_all_apac_currencies_have_fallback_values(self):
+        for currency in APAC_CURRENCIES:
+            self.assertIn(currency, FALLBACK_RATES)
+            self.assertIn(currency, SUPPORTED_CURRENCIES)
+
+    def test_krw_grouped_with_low_precision_currencies(self):
+        self.assertIn('KRW', LOW_PRECISION_CURRENCIES)
+
+    def test_other_new_currencies_use_default_precision(self):
+        for currency in APAC_CURRENCIES - {'KRW'}:
+            self.assertNotIn(currency, LOW_PRECISION_CURRENCIES)
+            self.assertEqual(rate_precision(currency), 4)
+
+    def test_fallback_chain_includes_new_currencies_when_all_apis_down(self):
+        with patch('rates.services.requests.get') as mock_get:
+            mock_get.side_effect = Exception('all down')
+            rates = ExchangeRateService.get_rates()
+        for currency in APAC_CURRENCIES:
+            self.assertIn(currency, rates['rates'])
+            self.assertGreater(rates['rates'][currency], 0)

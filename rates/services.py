@@ -12,7 +12,19 @@ FALLBACK_RATES = {
     'GBP': 0.79,
     'JPY': 147.50,
     'SGD': 1.35,
-    'IDR': 16500.00
+    'IDR': 16500.00,
+    # APAC expansion (Amir: focus on the APAC customer base for now) —
+    # values cross-checked against the live upstream API at implementation
+    # time, not copied stale from the original request.
+    'AUD': 1.42,
+    'NZD': 1.70,
+    'HKD': 7.84,
+    'CNY': 6.76,
+    'INR': 95.27,
+    'KRW': 1423.48,
+    'MYR': 4.09,
+    'THB': 33.09,
+    'PHP': 60.81,
 }
 
 SUPPORTED_CURRENCIES = list(FALLBACK_RATES.keys())
@@ -25,9 +37,9 @@ BASE_CURRENCY = 'USD'
 RATES_ENDPOINT_BASE = 'IDR'
 
 # Currencies conventionally quoted to fewer decimal places in FX (JPY pairs
-# use a 0.01 pip vs 0.0001 for most pairs; IDR's value-per-unit is similarly
-# low, so extra decimals add noise, not precision).
-LOW_PRECISION_CURRENCIES = {'JPY', 'IDR'}
+# use a 0.01 pip vs 0.0001 for most pairs; IDR/KRW's value-per-unit is
+# similarly low, so extra decimals add noise, not precision).
+LOW_PRECISION_CURRENCIES = {'JPY', 'IDR', 'KRW'}
 DEFAULT_RATE_PRECISION = 4
 LOW_RATE_PRECISION = 2
 
