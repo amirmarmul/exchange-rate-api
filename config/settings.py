@@ -137,8 +137,11 @@ REST_FRAMEWORK = {
 # Caching Configuration
 CACHES = {
     'default': {
-        'BACKEND': 'django.core.cache.backends.locmem.LocMemCache',
-        'LOCATION': 'exchange-rate-cache',
+        'BACKEND': 'django_redis.cache.RedisCache',
+        'LOCATION': 'redis://redis:6379/1',
+        'OPTIONS': {
+            'CLIENT_CLASS': 'django_redis.client.DefaultClient',
+        },
         'TIMEOUT': 3600,  # 1 hour cache TTL
     }
 }
