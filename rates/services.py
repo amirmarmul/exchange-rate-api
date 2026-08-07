@@ -17,6 +17,18 @@ FALLBACK_RATES = {
 SUPPORTED_CURRENCIES = list(FALLBACK_RATES.keys())
 BASE_CURRENCY = 'USD'
 
+# Currencies conventionally quoted to fewer decimal places in FX (JPY pairs
+# use a 0.01 pip vs 0.0001 for most pairs; IDR's value-per-unit is similarly
+# low, so extra decimals add noise, not precision).
+LOW_PRECISION_CURRENCIES = {'JPY', 'IDR'}
+DEFAULT_RATE_PRECISION = 4
+LOW_RATE_PRECISION = 2
+
+
+def rate_precision(currency):
+    """Decimal places to round an exchange rate to, based on FX convention."""
+    return LOW_RATE_PRECISION if currency in LOW_PRECISION_CURRENCIES else DEFAULT_RATE_PRECISION
+
 
 class ExchangeRateService:
     """Service to fetch and cache exchange rates from multiple sources."""

@@ -84,11 +84,24 @@ GET /api/v1/rates/EUR/
 **Response:**
 ```json
 {
-  "USD_to_EUR": 0.92,
-  "timestamp": "2026-08-07T10:00:00Z",
-  "source": "exchangerate-api.com"
+  "currency": "EUR",
+  "updated_at": "2026-08-07T10:00:00Z",
+  "rate": {
+    "GBP": 0.857,
+    "JPY": 182.48,
+    "SGD": 1.4764,
+    "IDR": 20687.77,
+    "USD": 1.1534
+  }
 }
 ```
+
+`currency` is the requested base; `rate` gives every other supported
+currency (plus USD) relative to that base. Any currency can be used as the
+base, including USD itself (`/rates/USD/`).
+
+Rates are rounded per FX convention: JPY and IDR (low pip-value currencies)
+to 2 decimal places, everything else to 4.
 
 ### 3. Convert Currency
 

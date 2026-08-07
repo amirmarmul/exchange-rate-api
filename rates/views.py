@@ -3,7 +3,7 @@ from rest_framework.decorators import api_view
 from rest_framework.response import Response
 from django.core.cache import cache
 
-from .services import ExchangeRateService, SUPPORTED_CURRENCIES, BASE_CURRENCY
+from .services import ExchangeRateService, SUPPORTED_CURRENCIES, BASE_CURRENCY, rate_precision
 from .serializers import ExchangeRateSerializer, SingleRateSerializer, ConversionSerializer, HealthSerializer
 
 
@@ -34,7 +34,7 @@ def get_single_rate(request, currency):
     base_rate = usd_rates[currency]
 
     cross_rates = {
-        other: round(usd_rate / base_rate, 4)
+        other: round(usd_rate / base_rate, rate_precision(other))
         for other, usd_rate in usd_rates.items()
         if other != currency
     }
