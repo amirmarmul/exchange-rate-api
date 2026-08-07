@@ -102,26 +102,35 @@ def health_check(request):
     """Check API health status."""
     cache_healthy = True
     last_update = None
+    source = None
 
     try:
         # Try to get cached rates
         rates = cache.get(ExchangeRateService.CACHE_KEY)
         if rates:
             last_update = rates.get('timestamp')
+            source = rates.get('source')
         else:
             # Try to fetch fresh rates
             rates = ExchangeRateService.get_rates()
             last_update = rates.get('timestamp')
+            source = rates.get('source')
     except Exception as e:
         cache_healthy = False
 
+    # _fetch_rates() swallows API errors and returns hardcoded fallback data
+    # rather than raising, so a live-data outage never hits the except above —
+    # source == 'fallback' is what actually signals degraded service.
+    degraded = (not cache_healthy) or (source == 'fallback')
+
     data = {
-        'status': 'ok' if cache_healthy else 'degraded',
+        'status': 'degraded' if degraded else 'ok',
         'cache_healthy': cache_healthy,
+        'source': source,
         'last_update': last_update,
         'supported_currencies': SUPPORTED_CURRENCIES
     }
 
     serializer = HealthSerializer(data)
-    status_code = status.HTTP_200_OK if cache_healthy else status.HTTP_503_SERVICE_UNAVAILABLE
+    status_code = status.HTTP_503_SERVICE_UNAVAILABLE if degraded else status.HTTP_200_OK
     return Response(serializer.data, status=status_code)

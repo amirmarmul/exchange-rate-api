@@ -119,10 +119,17 @@ GET /api/v1/health/
 {
   "status": "ok",
   "cache_healthy": true,
+  "source": "exchangerate-api.com",
   "last_update": "2026-08-07T10:00:00Z",
   "supported_currencies": ["EUR", "GBP", "JPY", "SGD", "IDR"]
 }
 ```
+
+`status` is `"degraded"` (HTTP 503) whenever `source` is `"fallback"` — i.e.
+both the primary and secondary exchange rate APIs are unreachable and the
+API is serving hardcoded rates — or when the cache layer itself is
+unreachable. `source` reflects where the current rates came from:
+`exchangerate-api.com`, `open.er-api.com`, or `fallback`.
 
 ## Supported Currencies
 

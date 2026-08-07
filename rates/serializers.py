@@ -31,5 +31,6 @@ class HealthSerializer(serializers.Serializer):
     """Serializer for health check."""
     status = serializers.CharField()
     cache_healthy = serializers.BooleanField()
+    source = serializers.CharField(allow_null=True)
     last_update = serializers.CharField()
     supported_currencies = serializers.ListField(child=serializers.CharField())
