@@ -149,3 +149,31 @@ class DashboardAndKeyManagementTests(TestCase):
         self.client.post('/accounts/logout/')
         response = self.client.get('/accounts/dashboard/')
         self.assertEqual(response.status_code, 302)
+
+
+@LOCMEM_CACHE
+class ProfilelessUserTests(TestCase):
+    """Regression coverage: a User created outside create_account() — e.g.
+    Django's createsuperuser — has no Profile row. The dashboard and
+    regenerate-key views used to crash on request.user.profile instead of
+    lazily backfilling one."""
+
+    def setUp(self):
+        self.user = User.objects.create_superuser('admin', 'admin@example.com', 'pw')
+        self.assertFalse(hasattr(self.user, 'profile'))
+
+    def test_dashboard_backfills_profile_and_key_instead_of_crashing(self):
+        self.client.force_login(self.user)
+        response = self.client.get('/accounts/dashboard/')
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, 'starter')
+
+        self.user.refresh_from_db()
+        self.assertTrue(hasattr(self.user, 'profile'))
+        self.assertTrue(APIKey.objects.filter(user=self.user, is_active=True).exists())
+
+    def test_regenerate_key_backfills_profile_instead_of_crashing(self):
+        self.client.force_login(self.user)
+        response = self.client.post('/accounts/regenerate-key/')
+        self.assertRedirects(response, '/accounts/dashboard/')
+        self.assertTrue(Profile.objects.filter(user=self.user).exists())

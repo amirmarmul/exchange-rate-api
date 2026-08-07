@@ -171,3 +171,12 @@ class ProfileViewTests(APITestCase):
         self.profile.refresh_from_db()
         self.assertEqual(self.profile.tier, 'starter')
         self.assertTrue(self.profile.email_verified)
+
+    def test_get_backfills_profile_for_user_without_one(self):
+        # e.g. a Django createsuperuser account, which never goes through
+        # create_account() and so has no Profile row.
+        admin = User.objects.create_superuser('admin', 'admin@example.com', 'pw')
+        self.client.force_login(admin)
+        response = self.client.get('/api/v1/profile/')
+        self.assertEqual(response.status_code, 200)
+        self.assertTrue(Profile.objects.filter(user=admin).exists())

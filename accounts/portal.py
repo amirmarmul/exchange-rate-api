@@ -18,7 +18,7 @@ from .models import APIKey
 from .serializers import ProfileSerializer
 from .services import (
     EmailAlreadyRegistered, LOGIN_LINK_MAX_AGE, LOGIN_SALT,
-    create_account, send_login_link_email, send_verification_email,
+    create_account, get_or_create_profile, send_login_link_email, send_verification_email,
 )
 
 
@@ -80,7 +80,7 @@ def login_confirm(request, token):
 
 @login_required
 def dashboard(request):
-    profile = request.user.profile
+    profile = get_or_create_profile(request.user)
     active_key = request.user.api_keys.filter(is_active=True).first()
     return render(request, 'accounts/dashboard.html', {
         'profile': ProfileSerializer(profile).data,
@@ -92,6 +92,7 @@ def dashboard(request):
 @login_required
 @require_POST
 def regenerate_key(request):
+    get_or_create_profile(request.user)
     APIKey.issue_for(request.user)
     return redirect('portal-dashboard')
 
