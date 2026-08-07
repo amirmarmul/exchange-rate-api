@@ -100,6 +100,23 @@ GET /api/v1/rates/EUR/
 currency (plus USD) relative to that base. Any currency can be used as the
 base, including USD itself (`/rates/USD/`).
 
+**Filtering:** pass `?symbols=USD,IDR` to return only a subset of target
+currencies (case-insensitive, comma-separated, whitespace tolerated). An
+unrecognized currency in `symbols` returns `400`.
+```
+GET /api/v1/rates/EUR/?symbols=USD,IDR
+```
+```json
+{
+  "currency": "EUR",
+  "updated_at": "2026-08-07T10:00:00Z",
+  "rate": {
+    "IDR": 20687.77,
+    "USD": 1.1534
+  }
+}
+```
+
 Rates are rounded per FX convention: JPY and IDR (low pip-value currencies)
 to 2 decimal places, everything else to 4.
 

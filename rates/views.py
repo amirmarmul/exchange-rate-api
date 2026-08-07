@@ -27,6 +27,17 @@ def get_single_rate(request, currency):
             status=status.HTTP_400_BAD_REQUEST
         )
 
+    symbols_param = request.query_params.get('symbols')
+    requested_symbols = None
+    if symbols_param:
+        requested_symbols = [c.strip().upper() for c in symbols_param.split(',') if c.strip()]
+        invalid = [c for c in requested_symbols if c not in all_currencies]
+        if invalid:
+            return Response(
+                {'error': f'Unsupported currency in symbols: {", ".join(invalid)}'},
+                status=status.HTTP_400_BAD_REQUEST
+            )
+
     rates = ExchangeRateService.get_rates()
     # rates['rates'] is USD-quoted (USD -> currency); add USD itself so it can
     # act as both a queryable base and a target in the cross-rate math below.
@@ -36,7 +47,7 @@ def get_single_rate(request, currency):
     cross_rates = {
         other: round(usd_rate / base_rate, rate_precision(other))
         for other, usd_rate in usd_rates.items()
-        if other != currency
+        if other != currency and (requested_symbols is None or other in requested_symbols)
     }
 
     serializer = SingleRateSerializer({
