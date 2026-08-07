@@ -34,7 +34,7 @@ class LandingAndLlmsTxtTests(TestCase):
     def test_llms_txt_is_plain_text(self):
         response = self.client.get('/llms.txt')
         self.assertEqual(response.status_code, 200)
-        self.assertEqual(response['Content-Type'], 'text/plain')
+        self.assertEqual(response['Content-Type'], 'text/plain; charset=utf-8')
         self.assertIn(b'/api/v1/', response.content)
 
 
