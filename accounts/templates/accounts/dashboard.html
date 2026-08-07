@@ -1,0 +1,26 @@
+{% extends "accounts/base.html" %}
+{% block title %}Dashboard — Exchange Rate API{% endblock %}
+{% block content %}
+<h1>Dashboard</h1>
+
+<table>
+  <tr><th>Email</th><td>{{ profile.email }}</td></tr>
+  <tr><th>Tier</th><td>{{ profile.tier }}</td></tr>
+  <tr><th>Email verified</th><td>{{ profile.email_verified|yesno:"Yes,No" }}</td></tr>
+  <tr><th>Usage this hour</th><td>{{ usage.used }} / {{ usage.limit }}</td></tr>
+</table>
+
+<h2>API key</h2>
+{% if api_key %}
+  <pre><code>{{ api_key }}</code></pre>
+{% else %}
+  <p class="error">No active API key — regenerate one below.</p>
+{% endif %}
+<form method="post" action="{% url 'portal-regenerate-key' %}" onsubmit="return confirm('This invalidates your current key immediately. Continue?');">
+  {% csrf_token %}
+  <button type="submit">Regenerate key</button>
+</form>
+
+<h2>Profile</h2>
+<p>Update your name/address via <code>PATCH /api/v1/profile/</code> (with your API key or this logged-in session) — not yet a form here, but reachable now: <a href="/swagger/">try it in Swagger</a>.</p>
+{% endblock %}

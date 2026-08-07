@@ -1,0 +1,20 @@
+{% extends "accounts/base.html" %}
+{% block title %}Register — Exchange Rate API{% endblock %}
+{% block content %}
+<h1>Register</h1>
+
+{% if api_key %}
+  <p class="notice">Account created for <strong>{{ email }}</strong>. Save your API key now — it won't be shown again here (you can regenerate it from the dashboard if you lose it):</p>
+  <pre><code>{{ api_key }}</code></pre>
+  <p>Check the server logs for a verification email (console backend for now) — verifying keeps Starter access after the 7-day trial.</p>
+  <p><a href="{% url 'portal-login' %}">Log in</a> any time using just your email.</p>
+{% else %}
+  <p>Just an email — no password, ever. You'll get an API key immediately.</p>
+  {% if error %}<p class="error">{{ error }}</p>{% endif %}
+  <form method="post">
+    {% csrf_token %}
+    <p><input type="email" name="email" placeholder="you@example.com" required></p>
+    <button type="submit">Register</button>
+  </form>
+{% endif %}
+{% endblock %}

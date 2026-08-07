@@ -1,0 +1,41 @@
+{% extends "accounts/base.html" %}
+{% block title %}Exchange Rate API{% endblock %}
+{% block content %}
+<h1>Exchange Rate API</h1>
+<p>
+  Live currency exchange rates, conversion, and health monitoring for
+  USD, EUR, GBP, JPY, SGD, and IDR. No signup required to start —
+  <a href="{% url 'portal-register' %}">register</a> for a higher rate limit
+  when you need it.
+</p>
+
+<h2>Quickstart</h2>
+<p>Works the same whether you're a person in a terminal or an agent making HTTP calls:</p>
+<pre><code># Get all rates (base IDR)
+curl {{ request.scheme }}://{{ request.get_host }}/api/v1/rates/
+
+# Convert 100 USD to IDR
+curl "{{ request.scheme }}://{{ request.get_host }}/api/v1/convert/?pair=USDIDR&amount=100"
+
+# Register for a higher rate limit (email only, returns an API key immediately)
+curl -X POST {{ request.scheme }}://{{ request.get_host }}/api/v1/register/ \
+  -H "Content-Type: application/json" \
+  -d '{"email": "you@example.com"}'
+
+# Use your key (10x the guest rate limit)
+curl {{ request.scheme }}://{{ request.get_host }}/api/v1/rates/ -H "X-API-Key: &lt;your key&gt;"</code></pre>
+
+<h2>Rate limits</h2>
+<table>
+  <tr><th>Guest (no key)</th><td>10 requests/hour</td></tr>
+  <tr><th>Starter (registered)</th><td>100 requests/hour</td></tr>
+</table>
+
+<h2>Reference</h2>
+<ul>
+  <li><a href="/swagger/">Swagger UI</a> — interactive docs, try requests in the browser</li>
+  <li><a href="/redoc/">Redoc</a> — readable API reference</li>
+  <li><a href="/api/schema/">OpenAPI schema</a> (raw JSON/YAML) — for tool-calling agents</li>
+  <li><a href="/llms.txt">llms.txt</a> — plain-text summary for LLM agents</li>
+</ul>
+{% endblock %}

@@ -1,5 +1,7 @@
 from rest_framework import serializers
 
+from .models import Profile
+
 
 class RegisterSerializer(serializers.Serializer):
     email = serializers.EmailField()
@@ -14,3 +16,12 @@ class RegisterResponseSerializer(serializers.Serializer):
     tier = serializers.CharField()
     email_verified = serializers.BooleanField()
     trial_expires_at = serializers.DateTimeField()
+
+
+class ProfileSerializer(serializers.ModelSerializer):
+    email = serializers.EmailField(source='user.email', read_only=True)
+
+    class Meta:
+        model = Profile
+        fields = ['email', 'full_name', 'address', 'tier', 'email_verified', 'registered_at']
+        read_only_fields = ['tier', 'email_verified', 'registered_at']

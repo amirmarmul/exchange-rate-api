@@ -21,6 +21,10 @@ class Profile(models.Model):
     tier = models.CharField(max_length=20, choices=TIER_CHOICES, default=TIER_STARTER)
     email_verified = models.BooleanField(default=False)
     registered_at = models.DateTimeField(default=timezone.now)
+    # Deliberately not collected at registration (Amir: keep registration to
+    # just email) — filled in later via PATCH /api/v1/profile/ or the portal.
+    full_name = models.CharField(max_length=150, blank=True, default='')
+    address = models.TextField(blank=True, default='')
 
     def __str__(self):
         return f'{self.user.email} ({self.tier})'

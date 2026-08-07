@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}Exchange Rate API{% endblock %}</title>
+  <style>
+    body { font-family: -apple-system, system-ui, sans-serif; max-width: 640px; margin: 3rem auto; padding: 0 1rem; color: #1a1a1a; line-height: 1.5; }
+    h1 { font-size: 1.5rem; }
+    nav a { margin-right: 1rem; }
+    pre { background: #f4f4f4; padding: 1rem; overflow-x: auto; border-radius: 4px; }
+    code { background: #f4f4f4; padding: 0.15em 0.35em; border-radius: 3px; }
+    .error { color: #b00020; }
+    .notice { color: #0a6b2a; }
+    form p { margin: 0.75rem 0; }
+    input[type="email"] { padding: 0.4rem; width: 100%; max-width: 320px; box-sizing: border-box; }
+    button { padding: 0.5rem 1rem; cursor: pointer; }
+    table { border-collapse: collapse; }
+    td, th { padding: 0.25rem 0.75rem 0.25rem 0; text-align: left; }
+  </style>
+</head>
+<body>
+  <nav>
+    <a href="{% url 'landing' %}">Home</a>
+    <a href="/swagger/">API docs</a>
+    {% if user.is_authenticated %}
+      <a href="{% url 'portal-dashboard' %}">Dashboard</a>
+      <form method="post" action="{% url 'portal-logout' %}" style="display:inline">
+        {% csrf_token %}
+        <button type="submit" style="background:none;border:none;padding:0;color:#06c;text-decoration:underline;cursor:pointer;font:inherit;">Log out</button>
+      </form>
+    {% else %}
+      <a href="{% url 'portal-login' %}">Log in</a>
+      <a href="{% url 'portal-register' %}">Register</a>
+    {% endif %}
+  </nav>
+  <hr>
+  {% block content %}{% endblock %}
+</body>
+</html>

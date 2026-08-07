@@ -1,35 +1,17 @@
 from datetime import timedelta
 
-from django.contrib.auth.models import User
 from django.core import signing
-from django.core.mail import send_mail
-from django.conf import settings
-from django.urls import reverse
 
 from rest_framework import status
+from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.throttling import ScopedRateThrottle
 from rest_framework.views import APIView
 from drf_spectacular.utils import extend_schema
 
-from .models import Profile, APIKey, TRIAL_PERIOD_DAYS
-from .serializers import RegisterSerializer, RegisterResponseSerializer
-
-VERIFICATION_SALT = 'accounts.email-verification'
-
-
-def _send_verification_email(request, user):
-    token = signing.dumps({'user_id': user.pk}, salt=VERIFICATION_SALT)
-    verify_url = request.build_absolute_uri(reverse('verify-email', args=[token]))
-    send_mail(
-        subject='Verify your Exchange Rate API email',
-        message=(
-            'Verify your email to keep Starter-tier access beyond the '
-            f'{TRIAL_PERIOD_DAYS}-day trial:\n\n{verify_url}'
-        ),
-        from_email=settings.DEFAULT_FROM_EMAIL,
-        recipient_list=[user.email],
-    )
+from .models import Profile, TRIAL_PERIOD_DAYS
+from .serializers import RegisterSerializer, RegisterResponseSerializer, ProfileSerializer
+from .services import EmailAlreadyRegistered, create_account, send_verification_email, VERIFICATION_SALT
 
 
 class RegisterView(APIView):
@@ -51,20 +33,15 @@ class RegisterView(APIView):
         serializer.is_valid(raise_exception=True)
         email = serializer.validated_data['email']
 
-        if User.objects.filter(email__iexact=email).exists():
+        try:
+            user, profile, api_key = create_account(email)
+        except EmailAlreadyRegistered:
             return Response(
                 {'error': 'email_already_registered', 'detail': 'This email is already registered.'},
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
-        user = User.objects.create(username=email, email=email)
-        user.set_unusable_password()
-        user.save()
-
-        profile = Profile.objects.create(user=user)
-        api_key = APIKey.issue_for(user)
-
-        _send_verification_email(request, user)
+        send_verification_email(request, user)
 
         response = RegisterResponseSerializer({
             'email': user.email,
@@ -74,6 +51,27 @@ class RegisterView(APIView):
             'trial_expires_at': profile.registered_at + timedelta(days=TRIAL_PERIOD_DAYS),
         })
         return Response(response.data, status=status.HTTP_201_CREATED)
+
+
+class ProfileView(APIView):
+    """GET/PATCH /api/v1/profile/ — the additional fields deliberately kept
+    out of registration (Amir: keep registration to just email; add
+    everything else here). Works for either an API-key caller or a
+    session-authenticated portal user, since both authenticators are
+    registered globally — no trial-lapse gate here, unlike the rate-lookup
+    endpoints: managing your own account (including verifying it) has to
+    stay reachable even if Starter API access is currently gated.
+    """
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request):
+        return Response(ProfileSerializer(request.user.profile).data)
+
+    def patch(self, request):
+        serializer = ProfileSerializer(request.user.profile, data=request.data, partial=True)
+        serializer.is_valid(raise_exception=True)
+        serializer.save()
+        return Response(serializer.data)
 
 
 class VerifyEmailView(APIView):

@@ -124,3 +124,50 @@ class VerifyEmailViewTests(APITestCase):
         self.client.get(f'/api/v1/verify-email/{token}/')
         response = self.client.get(f'/api/v1/verify-email/{token}/')
         self.assertEqual(response.status_code, 200)
+
+
+@LOCMEM_CACHE
+class ProfileViewTests(APITestCase):
+
+    def setUp(self):
+        cache.clear()
+        self.addCleanup(cache.clear)
+        _disable_throttling(self)
+        self.user = User.objects.create(username='profile@example.com', email='profile@example.com')
+        self.profile = Profile.objects.create(user=self.user, email_verified=True)
+        self.key = APIKey.objects.create(user=self.user)
+
+    def test_get_requires_auth(self):
+        response = self.client.get('/api/v1/profile/')
+        self.assertEqual(response.status_code, 401)
+
+    def test_get_via_api_key(self):
+        response = self.client.get('/api/v1/profile/', HTTP_X_API_KEY=self.key.key)
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data['email'], 'profile@example.com')
+        self.assertEqual(response.data['full_name'], '')
+
+    def test_get_via_session(self):
+        self.client.force_login(self.user)
+        response = self.client.get('/api/v1/profile/')
+        self.assertEqual(response.status_code, 200)
+
+    def test_patch_updates_full_name_and_address(self):
+        response = self.client.patch(
+            '/api/v1/profile/', {'full_name': 'Ada Lovelace', 'address': '1 Analytical Engine Way'},
+            format='json', HTTP_X_API_KEY=self.key.key,
+        )
+        self.assertEqual(response.status_code, 200)
+        self.profile.refresh_from_db()
+        self.assertEqual(self.profile.full_name, 'Ada Lovelace')
+        self.assertEqual(self.profile.address, '1 Analytical Engine Way')
+
+    def test_patch_cannot_change_tier_or_verification(self):
+        response = self.client.patch(
+            '/api/v1/profile/', {'tier': 'nonexistent', 'email_verified': False},
+            format='json', HTTP_X_API_KEY=self.key.key,
+        )
+        self.assertEqual(response.status_code, 200)
+        self.profile.refresh_from_db()
+        self.assertEqual(self.profile.tier, 'starter')
+        self.assertTrue(self.profile.email_verified)
