@@ -3,8 +3,8 @@ from rest_framework.decorators import api_view
 from rest_framework.response import Response
 from django.core.cache import cache
 
-from .services import ExchangeRateService, SUPPORTED_CURRENCIES
-from .serializers import ExchangeRateSerializer, ConversionSerializer, HealthSerializer
+from .services import ExchangeRateService, SUPPORTED_CURRENCIES, BASE_CURRENCY
+from .serializers import ExchangeRateSerializer, SingleRateSerializer, ConversionSerializer, HealthSerializer
 
 
 @api_view(['GET'])
@@ -17,27 +17,34 @@ def get_all_rates(request):
 
 @api_view(['GET'])
 def get_single_rate(request, currency):
-    """Get exchange rate for a specific currency."""
-    if currency.upper() not in SUPPORTED_CURRENCIES:
+    """Get cross-rates for a specific base currency, e.g. EUR -> {USD, IDR, JPY, ...}."""
+    currency = currency.upper()
+    all_currencies = SUPPORTED_CURRENCIES + [BASE_CURRENCY]
+
+    if currency not in all_currencies:
         return Response(
             {'error': f'Currency {currency} not supported'},
             status=status.HTTP_400_BAD_REQUEST
         )
 
     rates = ExchangeRateService.get_rates()
-    rate = rates['rates'].get(currency.upper())
+    # rates['rates'] is USD-quoted (USD -> currency); add USD itself so it can
+    # act as both a queryable base and a target in the cross-rate math below.
+    usd_rates = {**rates['rates'], BASE_CURRENCY: 1.0}
+    base_rate = usd_rates[currency]
 
-    if rate is None:
-        return Response(
-            {'error': 'Rate not found'},
-            status=status.HTTP_404_NOT_FOUND
-        )
+    cross_rates = {
+        other: round(usd_rate / base_rate, 4)
+        for other, usd_rate in usd_rates.items()
+        if other != currency
+    }
 
-    return Response({
-        f'USD_to_{currency.upper()}': rate,
-        'timestamp': rates['timestamp'],
-        'source': rates['source']
+    serializer = SingleRateSerializer({
+        'currency': currency,
+        'updated_at': rates['timestamp'],
+        'rate': cross_rates,
     })
+    return Response(serializer.data)
 
 
 @api_view(['GET'])

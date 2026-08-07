@@ -10,6 +10,13 @@ class ExchangeRateSerializer(serializers.Serializer):
     expires_at = serializers.CharField()
 
 
+class SingleRateSerializer(serializers.Serializer):
+    """Serializer for cross-rates of a single base currency."""
+    currency = serializers.CharField()
+    updated_at = serializers.CharField()
+    rate = serializers.DictField(child=serializers.FloatField())
+
+
 class ConversionSerializer(serializers.Serializer):
     """Serializer for currency conversion."""
     from_currency = serializers.CharField()
