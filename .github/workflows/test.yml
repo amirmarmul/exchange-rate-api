@@ -1,0 +1,43 @@
+name: Test
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+    branches: [master]
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    # Runs the job itself inside a container on the same Docker network as
+    # the redis service below, so `redis://redis:6379/1` (config/settings.py's
+    # CACHES) resolves the same way it does under docker-compose — no
+    # settings.py changes needed just to make CI work.
+    container: python:3.11-slim
+    services:
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Cache pip dependencies
+        uses: actions/cache@v4
+        with:
+          path: /root/.cache/pip
+          key: ${{ runner.os }}-pip-${{ hashFiles('requirements.txt') }}
+
+      - name: Install dependencies
+        run: pip install --no-cache-dir -r requirements.txt
+
+      - name: Create staticfiles directory
+        run: mkdir -p staticfiles
+
+      - name: Run test suite
+        env:
+          SECRET_KEY: ci-test-secret-key-not-for-production
+          DEBUG: "False"
+          ALLOWED_HOSTS: localhost,127.0.0.1
+        run: python manage.py test
