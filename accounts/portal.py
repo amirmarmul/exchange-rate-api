@@ -27,7 +27,10 @@ def landing(request):
 
 
 def llms_txt(request):
-    return render(request, 'accounts/llms.txt', content_type='text/plain')
+    # An explicit content_type overrides Django's default charset-append
+    # behavior, so the em dashes in the template were served with no
+    # declared charset and browsers guessed Latin-1, mangling them.
+    return render(request, 'accounts/llms.txt', content_type='text/plain; charset=utf-8')
 
 
 def register_page(request):
