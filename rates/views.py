@@ -2,6 +2,8 @@ from rest_framework import status
 from rest_framework.decorators import api_view
 from rest_framework.response import Response
 from django.core.cache import cache
+from drf_spectacular.utils import extend_schema, OpenApiParameter
+from drf_spectacular.types import OpenApiTypes
 
 from .services import (
     ExchangeRateService, SUPPORTED_CURRENCIES, BASE_CURRENCY, RATES_ENDPOINT_BASE,
@@ -27,6 +29,12 @@ def get_all_rates(request):
     return Response(serializer.data)
 
 
+@extend_schema(parameters=[
+    OpenApiParameter(
+        name='symbols', type=OpenApiTypes.STR, required=False,
+        description='Comma-separated list of currencies to include, e.g. USD,IDR. Omit to return all.',
+    ),
+])
 @api_view(['GET'])
 def get_single_rate(request, currency):
     """Get cross-rates for a specific base currency, e.g. EUR -> {USD, IDR, JPY, ...}."""
@@ -64,6 +72,25 @@ def get_single_rate(request, currency):
     return Response(serializer.data)
 
 
+@extend_schema(parameters=[
+    OpenApiParameter(
+        name='pair', type=OpenApiTypes.STR, required=False,
+        description='BASEQUOTE currency pair, e.g. USDIDR. Primary way to call this endpoint; '
+                    'wins over from/to if both are given.',
+    ),
+    OpenApiParameter(
+        name='from', type=OpenApiTypes.STR, required=False,
+        description='Source currency (alternative to pair). Defaults to USD.',
+    ),
+    OpenApiParameter(
+        name='to', type=OpenApiTypes.STR, required=False,
+        description='Target currency (alternative to pair). Required unless pair is given.',
+    ),
+    OpenApiParameter(
+        name='amount', type=OpenApiTypes.NUMBER, required=False,
+        description='Amount to convert. Defaults to 1.0.',
+    ),
+])
 @api_view(['GET'])
 def convert_currency(request):
     """Convert an amount between any two supported currencies.
