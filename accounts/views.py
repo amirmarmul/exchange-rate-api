@@ -11,7 +11,10 @@ from drf_spectacular.utils import extend_schema
 
 from .models import Profile, TRIAL_PERIOD_DAYS
 from .serializers import RegisterSerializer, RegisterResponseSerializer, ProfileSerializer
-from .services import EmailAlreadyRegistered, create_account, send_verification_email, VERIFICATION_SALT
+from .services import (
+    EmailAlreadyRegistered, create_account, get_or_create_profile,
+    send_verification_email, VERIFICATION_SALT,
+)
 
 
 class RegisterView(APIView):
@@ -65,10 +68,10 @@ class ProfileView(APIView):
     permission_classes = [IsAuthenticated]
 
     def get(self, request):
-        return Response(ProfileSerializer(request.user.profile).data)
+        return Response(ProfileSerializer(get_or_create_profile(request.user)).data)
 
     def patch(self, request):
-        serializer = ProfileSerializer(request.user.profile, data=request.data, partial=True)
+        serializer = ProfileSerializer(get_or_create_profile(request.user), data=request.data, partial=True)
         serializer.is_valid(raise_exception=True)
         serializer.save()
         return Response(serializer.data)

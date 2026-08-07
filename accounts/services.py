@@ -37,6 +37,20 @@ def create_account(email):
     return user, profile, api_key
 
 
+def get_or_create_profile(user):
+    """Any authenticated Django user should be able to use the portal/API,
+    including one created outside create_account() (e.g. Django's own
+    `createsuperuser`, which has no Profile row). Lazily backfills a Profile
+    — and an API key if the user has never had one — the first time they're
+    needed, instead of the dashboard/profile views crashing on a missing
+    OneToOneField.
+    """
+    profile, created = Profile.objects.get_or_create(user=user)
+    if created and not APIKey.objects.filter(user=user).exists():
+        APIKey.issue_for(user)
+    return profile
+
+
 def send_verification_email(request, user):
     token = signing.dumps({'user_id': user.pk}, salt=VERIFICATION_SALT)
     verify_url = request.build_absolute_uri(reverse('verify-email', args=[token]))
