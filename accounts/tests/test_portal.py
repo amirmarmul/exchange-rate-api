@@ -177,3 +177,74 @@ class ProfilelessUserTests(TestCase):
         response = self.client.post('/accounts/regenerate-key/')
         self.assertRedirects(response, '/accounts/dashboard/')
         self.assertTrue(Profile.objects.filter(user=self.user).exists())
+
+
+@LOCMEM_CACHE
+class ProfileFormTests(TestCase):
+    """The dashboard's real HTML form for updating full_name/address —
+    replaces the old 'call the API yourself' instruction, per Amir's
+    request that human users on the HTML page get an actual form."""
+
+    def setUp(self):
+        self.user = User.objects.create(username='formuser@example.com', email='formuser@example.com')
+        self.profile = Profile.objects.create(user=self.user, email_verified=True)
+
+    def test_dashboard_shows_prefilled_form(self):
+        self.profile.full_name = 'Existing Name'
+        self.profile.address = 'Existing Address'
+        self.profile.save()
+
+        self.client.force_login(self.user)
+        response = self.client.get('/accounts/dashboard/')
+        self.assertContains(response, 'Existing Name')
+        self.assertContains(response, 'Existing Address')
+        self.assertContains(response, '<form method="post" action="/accounts/profile/"')
+
+    def test_dashboard_profile_section_links_to_llms_txt_not_swagger(self):
+        # The page's nav bar legitimately links to /swagger/ ("API docs") —
+        # this checks the Profile section specifically stopped telling
+        # human users to go call the API themselves via Swagger.
+        self.client.force_login(self.user)
+        response = self.client.get('/accounts/dashboard/')
+        content = response.content.decode()
+        profile_section = content.split('<h2>Profile</h2>', 1)[1]
+        self.assertIn('/llms.txt', profile_section)
+        self.assertNotIn('/swagger/', profile_section)
+
+    def test_submitting_form_updates_profile_and_shows_confirmation(self):
+        self.client.force_login(self.user)
+        response = self.client.post('/accounts/profile/', {
+            'full_name': 'Ada Lovelace', 'address': '1 Analytical Engine Way',
+        }, follow=True)
+
+        self.profile.refresh_from_db()
+        self.assertEqual(self.profile.full_name, 'Ada Lovelace')
+        self.assertEqual(self.profile.address, '1 Analytical Engine Way')
+        self.assertContains(response, 'Profile updated')
+
+    def test_update_profile_requires_login(self):
+        response = self.client.post('/accounts/profile/', {'full_name': 'X'})
+        self.assertEqual(response.status_code, 302)
+        self.assertIn('/accounts/login/', response.url)
+
+    def test_update_profile_requires_post(self):
+        self.client.force_login(self.user)
+        response = self.client.get('/accounts/profile/')
+        self.assertEqual(response.status_code, 405)
+
+    def test_invalid_value_shows_error_and_does_not_save(self):
+        self.client.force_login(self.user)
+        response = self.client.post('/accounts/profile/', {
+            'full_name': 'A' * 200,  # exceeds max_length=150
+        }, follow=True)
+
+        self.profile.refresh_from_db()
+        self.assertEqual(self.profile.full_name, '')
+        self.assertContains(response, 'Could not update profile')
+
+    def test_update_profile_backfills_profile_for_user_without_one(self):
+        admin = User.objects.create_superuser('admin2', 'admin2@example.com', 'pw')
+        self.client.force_login(admin)
+        response = self.client.post('/accounts/profile/', {'full_name': 'Admin Name'}, follow=True)
+        self.assertContains(response, 'Profile updated')
+        self.assertEqual(Profile.objects.get(user=admin).full_name, 'Admin Name')

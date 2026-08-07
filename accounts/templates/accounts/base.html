@@ -39,7 +39,11 @@
     code { background: #eeeef7; color: var(--accent-dark); padding: 0.15em 0.4em; border-radius: 5px; font-size: 0.9em; }
     pre code { background: none; color: inherit; padding: 0; }
     .error { color: #b00020; }
-    .notice { color: #0a6b2a; }
+    .notice, .success { color: #0a6b2a; }
+    .messages { list-style: none; padding: 0; margin: 0 0 1.5rem; }
+    .messages li { padding: 0.6rem 0.9rem; border-radius: 8px; margin-bottom: 0.5rem; font-size: 0.9em; }
+    .messages li.success { background: #eafaf0; color: #0a6b2a; }
+    .messages li.error { background: #fdecec; color: #b00020; }
     form p { margin: 0.75rem 0; }
     input[type="email"] {
       padding: 0.55rem 0.75rem; width: 100%; max-width: 320px;
@@ -73,6 +77,13 @@
       <a href="{% url 'portal-register' %}">Register</a>
     {% endif %}
   </nav>
+  {% if messages %}
+    <ul class="messages">
+      {% for message in messages %}
+        <li class="{{ message.tags }}">{{ message }}</li>
+      {% endfor %}
+    </ul>
+  {% endif %}
   {% block content %}{% endblock %}
 </body>
 </html>

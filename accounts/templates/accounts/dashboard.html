@@ -22,5 +22,20 @@
 </form>
 
 <h2>Profile</h2>
-<p>Update your name/address via <code>PATCH /api/v1/profile/</code> (with your API key or this logged-in session) — not yet a form here, but reachable now: <a href="/swagger/">try it in Swagger</a>.</p>
+<form method="post" action="{% url 'portal-update-profile' %}">
+  {% csrf_token %}
+  <p>
+    <label for="id_full_name">Name</label><br>
+    <input type="text" id="id_full_name" name="full_name" value="{{ profile.full_name }}" maxlength="150">
+  </p>
+  <p>
+    <label for="id_address">Address</label><br>
+    <textarea id="id_address" name="address" rows="3" style="width:100%;max-width:320px;">{{ profile.address }}</textarea>
+  </p>
+  <button type="submit">Save profile</button>
+</form>
+<p style="color:var(--muted);font-size:0.9em;">
+  Calling this programmatically instead? See <a href="/llms.txt">/llms.txt</a> for the endpoint
+  reference (<code>GET/PATCH /api/v1/profile/</code> works the same way with your API key).
+</p>
 {% endblock %}

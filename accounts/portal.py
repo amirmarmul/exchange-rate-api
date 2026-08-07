@@ -6,6 +6,7 @@ actual account-creation/email logic, the same functions accounts/views.py's
 JSON endpoints use, so there's exactly one implementation of "create an
 account" and "send a login link."
 """
+from django.contrib import messages
 from django.contrib.auth import login, logout
 from django.contrib.auth.decorators import login_required
 from django.contrib.auth.models import User
@@ -87,6 +88,21 @@ def dashboard(request):
         'api_key': active_key.key if active_key else None,
         'usage': _current_usage(request.user),
     })
+
+
+@login_required
+@require_POST
+def update_profile(request):
+    # Same ProfileSerializer GET/PATCH /api/v1/profile/ uses — one
+    # implementation of "update a profile," not a parallel one for the form.
+    profile = get_or_create_profile(request.user)
+    serializer = ProfileSerializer(profile, data=request.POST, partial=True)
+    if serializer.is_valid():
+        serializer.save()
+        messages.success(request, 'Profile updated.')
+    else:
+        messages.error(request, 'Could not update profile — please check the values and try again.')
+    return redirect('portal-dashboard')
 
 
 @login_required
