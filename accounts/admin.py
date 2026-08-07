@@ -11,27 +11,29 @@ from .models import Profile, APIKey
 def get_recent_usage_count(user):
     """Compute request count for a user in the last hour from throttle cache.
 
-    DRF's UserRateThrottle stores cache keys like:
-    'throttle_user_{throttle_scope}_{user_id}'.
+    DRF's UserRateThrottle stores request history in the cache. The cache key
+    format is 'throttle_{scope}_{ident}', where scope='user' and ident is the
+    user ID or API key depending on authentication type.
 
-    The throttle cache tracks (request_count, throttle_reset_time).
-    We sum all throttle scopes keyed to this user to get total hourly usage.
+    For authenticated users accessing via API key, DRF resolves request.user
+    but the throttle key may vary. This attempts to read the cache key format
+    used by DRF's UserRateThrottle for this user.
     """
-    # Typical throttle scope for authenticated users is 'user'
-    # but check for any scope that mentions this user
-    cache_prefix = f'throttle_user_'
+    # DRF UserRateThrottle uses cache key: 'throttle_{scope}_{ident}'
+    # For an authenticated user, ident is typically the user ID
+    cache_key = f'throttle_user_{user.id}'
 
-    total_requests = 0
-    # The main throttle for API usage is stored with scope 'user'
-    cache_key = f'{cache_prefix}user_{user.id}'
+    try:
+        throttle_data = cache.get(cache_key)
+        if throttle_data:
+            # throttle_data is a tuple: (num_requests, throttle_reset_time)
+            if isinstance(throttle_data, (tuple, list)) and len(throttle_data) >= 1:
+                return int(throttle_data[0])
+    except (ValueError, TypeError):
+        pass
 
-    throttle_data = cache.get(cache_key)
-    if throttle_data:
-        # throttle_data is typically a tuple: (request_count, throttle_reset_time)
-        request_count = throttle_data[0] if isinstance(throttle_data, (tuple, list)) else throttle_data
-        total_requests = request_count if isinstance(request_count, int) else 0
-
-    return total_requests
+    # If cache is empty or data not found, return 0 (no recent requests tracked)
+    return 0
 
 
 class APIKeyInline(admin.TabularInline):
