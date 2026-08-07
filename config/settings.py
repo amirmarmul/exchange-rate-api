@@ -43,6 +43,8 @@ INSTALLED_APPS = [
     'django.contrib.messages',
     'django.contrib.staticfiles',
     'rest_framework',
+    'drf_spectacular',
+    'drf_spectacular_sidecar',
     'rates',
 ]
 
@@ -137,7 +139,23 @@ REST_FRAMEWORK = {
     ],
     'DEFAULT_THROTTLE_RATES': {
         'anon': '100/hour',
-    }
+    },
+    'DEFAULT_SCHEMA_CLASS': 'drf_spectacular.openapi.AutoSchema',
+}
+
+# drf-spectacular (OpenAPI schema + Swagger UI)
+SPECTACULAR_SETTINGS = {
+    'TITLE': 'Exchange Rate API',
+    'DESCRIPTION': 'Live currency exchange rates, conversion, and health monitoring.',
+    'VERSION': '1.0.0',
+    'SERVE_INCLUDE_SCHEMA': False,
+    # Serve Swagger UI/Redoc assets from local static files (via the sidecar
+    # package) instead of a CDN — this deployment is meant to run fully
+    # locally without depending on outside network access, same reasoning
+    # as the whitenoise static-files fix.
+    'SWAGGER_UI_DIST': 'SIDECAR',
+    'SWAGGER_UI_FAVICON_HREF': 'SIDECAR',
+    'REDOC_DIST': 'SIDECAR',
 }
 
 # Caching Configuration

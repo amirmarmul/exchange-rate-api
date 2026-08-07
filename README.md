@@ -161,6 +161,19 @@ API is serving hardcoded rates — or when the cache layer itself is
 unreachable. `source` reflects where the current rates came from:
 `exchangerate-api.com`, `open.er-api.com`, or `fallback`.
 
+## API Documentation
+
+Interactive, self-generated from the DRF serializers/views (no manual sync
+needed) via [drf-spectacular](https://drf-spectacular.readthedocs.io/):
+
+- **Swagger UI:** `/swagger/`
+- **Redoc:** `/redoc/`
+- **Raw OpenAPI 3 schema:** `/api/schema/`
+
+All Swagger UI/Redoc assets are served locally (via `drf-spectacular-sidecar`
++ whitenoise), not from a CDN — consistent with this deployment running
+fully on-PC without depending on outside network access.
+
 ## Supported Currencies
 
 - **EUR** — Euro
