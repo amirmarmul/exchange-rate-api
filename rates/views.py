@@ -1,0 +1,120 @@
+from rest_framework import status
+from rest_framework.decorators import api_view
+from rest_framework.response import Response
+from django.core.cache import cache
+
+from .services import ExchangeRateService, SUPPORTED_CURRENCIES
+from .serializers import ExchangeRateSerializer, ConversionSerializer, HealthSerializer
+
+
+@api_view(['GET'])
+def get_all_rates(request):
+    """Get all supported exchange rates."""
+    rates = ExchangeRateService.get_rates()
+    serializer = ExchangeRateSerializer(rates)
+    return Response(serializer.data)
+
+
+@api_view(['GET'])
+def get_single_rate(request, currency):
+    """Get exchange rate for a specific currency."""
+    if currency.upper() not in SUPPORTED_CURRENCIES:
+        return Response(
+            {'error': f'Currency {currency} not supported'},
+            status=status.HTTP_400_BAD_REQUEST
+        )
+
+    rates = ExchangeRateService.get_rates()
+    rate = rates['rates'].get(currency.upper())
+
+    if rate is None:
+        return Response(
+            {'error': 'Rate not found'},
+            status=status.HTTP_404_NOT_FOUND
+        )
+
+    return Response({
+        f'USD_to_{currency.upper()}': rate,
+        'timestamp': rates['timestamp'],
+        'source': rates['source']
+    })
+
+
+@api_view(['GET'])
+def convert_currency(request):
+    """Convert amount from USD to another currency."""
+    from_currency = request.query_params.get('from', 'USD').upper()
+    to_currency = request.query_params.get('to', '').upper()
+    amount = request.query_params.get('amount', 1.0)
+
+    if not to_currency:
+        return Response(
+            {'error': 'to parameter is required'},
+            status=status.HTTP_400_BAD_REQUEST
+        )
+
+    if from_currency != 'USD':
+        return Response(
+            {'error': 'Only USD as base currency is supported'},
+            status=status.HTTP_400_BAD_REQUEST
+        )
+
+    if to_currency not in SUPPORTED_CURRENCIES:
+        return Response(
+            {'error': f'Currency {to_currency} not supported'},
+            status=status.HTTP_400_BAD_REQUEST
+        )
+
+    try:
+        amount = float(amount)
+        if amount < 0:
+            return Response(
+                {'error': 'Amount must be positive'},
+                status=status.HTTP_400_BAD_REQUEST
+            )
+    except ValueError:
+        return Response(
+            {'error': 'Invalid amount'},
+            status=status.HTTP_400_BAD_REQUEST
+        )
+
+    result = ExchangeRateService.convert(from_currency, to_currency, amount)
+
+    if result is None:
+        return Response(
+            {'error': 'Conversion failed'},
+            status=status.HTTP_500_INTERNAL_SERVER_ERROR
+        )
+
+    serializer = ConversionSerializer(result)
+    return Response(serializer.data)
+
+
+@api_view(['GET'])
+def health_check(request):
+    """Check API health status."""
+    cache_healthy = True
+    last_update = None
+
+    try:
+        # Try to get cached rates
+        rates = cache.get(ExchangeRateService.CACHE_KEY)
+        if rates:
+            last_update = rates.get('timestamp')
+        else:
+            # Try to fetch fresh rates
+            rates = ExchangeRateService.get_rates()
+            last_update = rates.get('timestamp')
+    except Exception as e:
+        cache_healthy = False
+
+    data = {
+        'status': 'ok' if cache_healthy else 'degraded',
+        'cache_healthy': cache_healthy,
+        'last_update': last_update,
+        'supported_currencies': SUPPORTED_CURRENCIES
+    }
+
+    serializer = HealthSerializer(data)
+    status_code = status.HTTP_200_OK if cache_healthy else status.HTTP_503_SERVICE_UNAVAILABLE
+    return Response(serializer.data, status=status_code)

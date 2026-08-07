@@ -1,0 +1,111 @@
+import requests
+from django.core.cache import cache
+from datetime import datetime, timedelta
+import logging
+
+logger = logging.getLogger(__name__)
+
+# Fallback rates if API is down
+FALLBACK_RATES = {
+    'EUR': 0.92,
+    'GBP': 0.79,
+    'JPY': 147.50,
+    'SGD': 1.35,
+    'IDR': 16500.00
+}
+
+SUPPORTED_CURRENCIES = list(FALLBACK_RATES.keys())
+BASE_CURRENCY = 'USD'
+
+
+class ExchangeRateService:
+    """Service to fetch and cache exchange rates from multiple sources."""
+
+    PRIMARY_API = 'https://api.exchangerate-api.com/v4/latest/USD'
+    FALLBACK_API = 'https://open.er-api.com/v6/latest/USD'
+    CACHE_KEY = 'exchange_rates'
+    CACHE_TIMEOUT = 3600  # 1 hour
+
+    @staticmethod
+    def get_rates():
+        """Get exchange rates from cache or fetch fresh data."""
+        # Try cache first
+        cached = cache.get(ExchangeRateService.CACHE_KEY)
+        if cached:
+            return cached
+
+        # Fetch fresh rates
+        rates = ExchangeRateService._fetch_rates()
+
+        # Cache the result
+        cache.set(ExchangeRateService.CACHE_KEY, rates, ExchangeRateService.CACHE_TIMEOUT)
+        return rates
+
+    @staticmethod
+    def _fetch_rates():
+        """Fetch rates from primary or fallback source."""
+        # Try primary API
+        try:
+            response = requests.get(ExchangeRateService.PRIMARY_API, timeout=5)
+            response.raise_for_status()
+            data = response.json()
+            return ExchangeRateService._format_rates(data, 'exchangerate-api.com')
+        except Exception as e:
+            logger.warning(f"Primary API failed: {str(e)}")
+
+        # Try fallback API
+        try:
+            response = requests.get(ExchangeRateService.FALLBACK_API, timeout=5)
+            response.raise_for_status()
+            data = response.json()
+            return ExchangeRateService._format_rates(data, 'open.er-api.com')
+        except Exception as e:
+            logger.warning(f"Fallback API failed: {str(e)}")
+
+        # Return hardcoded fallback
+        logger.error("All APIs failed, using fallback rates")
+        return ExchangeRateService._format_rates(
+            {'rates': FALLBACK_RATES},
+            'fallback'
+        )
+
+    @staticmethod
+    def _format_rates(api_data, source):
+        """Format API response to our standard format."""
+        rates = api_data.get('rates', {})
+
+        # Filter to only supported currencies
+        filtered_rates = {
+            currency: rates.get(currency, FALLBACK_RATES.get(currency, 1.0))
+            for currency in SUPPORTED_CURRENCIES
+        }
+
+        expires_at = datetime.utcnow() + timedelta(hours=1)
+
+        return {
+            'base': BASE_CURRENCY,
+            'timestamp': datetime.utcnow().isoformat() + 'Z',
+            'rates': filtered_rates,
+            'source': source,
+            'expires_at': expires_at.isoformat() + 'Z'
+        }
+
+    @staticmethod
+    def convert(from_currency, to_currency, amount):
+        """Convert amount from one currency to another."""
+        if from_currency != BASE_CURRENCY:
+            return None
+
+        rates = ExchangeRateService.get_rates()
+        if to_currency not in rates.get('rates', {}):
+            return None
+
+        rate = rates['rates'][to_currency]
+        return {
+            'from_currency': from_currency,
+            'to_currency': to_currency,
+            'amount': amount,
+            'result': round(amount * rate, 2),
+            'rate': rate,
+            'timestamp': rates['timestamp']
+        }
