@@ -66,10 +66,26 @@ def get_single_rate(request, currency):
 
 @api_view(['GET'])
 def convert_currency(request):
-    """Convert amount from USD to another currency."""
-    from_currency = request.query_params.get('from', 'USD').upper()
-    to_currency = request.query_params.get('to', '').upper()
-    amount = request.query_params.get('amount', 1.0)
+    """Convert an amount between any two supported currencies.
+
+    Accepts either `pair=BASEQUOTE` (e.g. `pair=USDIDR`, the default/primary
+    form) or separate `from`/`to` params (kept for backward compatibility).
+    If both are given, `pair` wins.
+    """
+    all_currencies = SUPPORTED_CURRENCIES + [BASE_CURRENCY]
+
+    pair_param = request.query_params.get('pair')
+    if pair_param:
+        pair_param = pair_param.strip().upper()
+        if len(pair_param) != 6:
+            return Response(
+                {'error': 'pair must be 6 characters in BASEQUOTE format, e.g. USDIDR'},
+                status=status.HTTP_400_BAD_REQUEST
+            )
+        from_currency, to_currency = pair_param[:3], pair_param[3:]
+    else:
+        from_currency = request.query_params.get('from', 'USD').upper()
+        to_currency = request.query_params.get('to', '').upper()
 
     if not to_currency:
         return Response(
@@ -77,18 +93,19 @@ def convert_currency(request):
             status=status.HTTP_400_BAD_REQUEST
         )
 
-    if from_currency != 'USD':
+    if from_currency not in all_currencies:
         return Response(
-            {'error': 'Only USD as base currency is supported'},
+            {'error': f'Currency {from_currency} not supported'},
             status=status.HTTP_400_BAD_REQUEST
         )
 
-    if to_currency not in SUPPORTED_CURRENCIES:
+    if to_currency not in all_currencies:
         return Response(
             {'error': f'Currency {to_currency} not supported'},
             status=status.HTTP_400_BAD_REQUEST
         )
 
+    amount = request.query_params.get('amount', 1.0)
     try:
         amount = float(amount)
         if amount < 0:
@@ -110,6 +127,7 @@ def convert_currency(request):
             status=status.HTTP_500_INTERNAL_SERVER_ERROR
         )
 
+    result['pair'] = f'{from_currency}{to_currency}'
     serializer = ConversionSerializer(result)
     return Response(serializer.data)
 

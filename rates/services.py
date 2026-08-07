@@ -154,15 +154,14 @@ class ExchangeRateService:
 
     @staticmethod
     def convert(from_currency, to_currency, amount):
-        """Convert amount from one currency to another."""
-        if from_currency != BASE_CURRENCY:
-            return None
-
+        """Convert amount between any two supported currencies via USD cross-rate."""
         rates = ExchangeRateService.get_rates()
-        if to_currency not in rates.get('rates', {}):
+        usd_rates = {**rates['rates'], BASE_CURRENCY: 1.0}
+
+        if from_currency not in usd_rates or to_currency not in usd_rates:
             return None
 
-        rate = rates['rates'][to_currency]
+        rate = usd_rates[to_currency] / usd_rates[from_currency]
         return {
             'from_currency': from_currency,
             'to_currency': to_currency,

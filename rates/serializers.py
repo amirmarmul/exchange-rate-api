@@ -21,6 +21,7 @@ class ConversionSerializer(serializers.Serializer):
     """Serializer for currency conversion."""
     from_currency = serializers.CharField()
     to_currency = serializers.CharField()
+    pair = serializers.CharField()
     amount = serializers.FloatField()
     result = serializers.FloatField()
     rate = serializers.FloatField()
