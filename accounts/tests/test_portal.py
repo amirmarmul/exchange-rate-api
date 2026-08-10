@@ -44,6 +44,11 @@ class LandingAndLlmsTxtTests(TestCase):
         self.assertContains(response, '/mcp/')
         self.assertNotContains(response, 'github.com/amirmarmul/exchange-rate-api/tree/master/mcp_server')
 
+    def test_llms_txt_links_to_mcp_page_not_raw_github(self):
+        response = self.client.get('/llms.txt')
+        self.assertIn(b'/mcp/', response.content)
+        self.assertNotIn(b'github.com/amirmarmul/exchange-rate-api/tree/master/mcp_server', response.content)
+
     def test_landing_frames_three_ways_to_use(self):
         response = self.client.get('/')
         for heading in ('Human', 'Agent — HTTP', 'Agent — MCP'):
