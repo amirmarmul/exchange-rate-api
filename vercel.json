@@ -1,5 +1,5 @@
 {
-  "buildCommand": "pip install -r requirements.txt && python manage.py collectstatic --noinput && DATABASE_URL=${DATABASE_URL_UNPOOLED:-$DATABASE_URL} python manage.py migrate --noinput",
+  "buildCommand": "pip install -r requirements.txt && python manage.py collectstatic --noinput && DATABASE_URL=${DATABASE_URL_UNPOOLED:-$DATABASE_URL} python manage.py migrate --noinput && python manage.py ensure_admin",
   "functions": {
     "config/wsgi.py": {
       "maxDuration": 60
