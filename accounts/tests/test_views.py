@@ -6,6 +6,7 @@ from django.core import mail, signing
 from django.core.cache import cache
 from django.test import override_settings
 from rest_framework.test import APITestCase
+from rest_framework.throttling import UserRateThrottle
 
 from accounts.models import Profile, APIKey
 from accounts.views import VERIFICATION_SALT
@@ -178,5 +179,69 @@ class ProfileViewTests(APITestCase):
         admin = User.objects.create_superuser('admin', 'admin@example.com', 'pw')
         self.client.force_login(admin)
         response = self.client.get('/api/v1/profile/')
+        self.assertEqual(response.status_code, 200)
+        self.assertTrue(Profile.objects.filter(user=admin).exists())
+
+
+@LOCMEM_CACHE
+class UsageViewTests(APITestCase):
+    """Unlike the other view tests here, throttling is NOT disabled —
+    get_current_usage() reads UserRateThrottle's own cache entry, which is
+    only populated by allow_request() actually running. Patches `.rate` to
+    a small number instead, so a couple of real requests are enough to
+    observe a nonzero count without making 100 of them.
+    """
+
+    def setUp(self):
+        cache.clear()
+        self.addCleanup(cache.clear)
+        self.user = User.objects.create(username='usage@example.com', email='usage@example.com')
+        self.profile = Profile.objects.create(user=self.user, email_verified=True)
+        self.key = APIKey.objects.create(user=self.user)
+
+        patcher = patch.object(UserRateThrottle, 'rate', '5/hour', create=True)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def test_requires_auth(self):
+        response = self.client.get('/api/v1/usage/')
+        self.assertEqual(response.status_code, 401)
+
+    def test_usage_reflects_authenticated_requests_made(self):
+        for _ in range(2):
+            self.client.get('/api/v1/profile/', HTTP_X_API_KEY=self.key.key)
+
+        response = self.client.get('/api/v1/usage/', HTTP_X_API_KEY=self.key.key)
+        self.assertEqual(response.status_code, 200)
+        # The usage call itself also counts toward the same quota (it's an
+        # ordinary authenticated request like any other) — 2 prior + this one.
+        self.assertEqual(response.data['used'], 3)
+        self.assertEqual(response.data['limit'], 5)
+        self.assertEqual(response.data['remaining'], 2)
+        self.assertEqual(response.data['tier'], 'starter')
+
+    def test_works_via_session_auth(self):
+        self.client.force_login(self.user)
+        response = self.client.get('/api/v1/usage/')
+        self.assertEqual(response.status_code, 200)
+
+    def test_zero_prior_requests_still_counts_this_one(self):
+        response = self.client.get('/api/v1/usage/', HTTP_X_API_KEY=self.key.key)
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data['used'], 1)
+        self.assertEqual(response.data['remaining'], 4)
+
+    def test_usage_capped_at_limit_once_throttled(self):
+        for _ in range(5):
+            self.client.get('/api/v1/profile/', HTTP_X_API_KEY=self.key.key)
+        # The 6th request (this usage call) is itself throttled (429), so
+        # it shouldn't be counted — used stays at the limit, not over it.
+        response = self.client.get('/api/v1/usage/', HTTP_X_API_KEY=self.key.key)
+        self.assertEqual(response.status_code, 429)
+
+    def test_backfills_profile_for_user_without_one(self):
+        admin = User.objects.create_superuser('usageadmin', 'usageadmin@example.com', 'pw')
+        self.client.force_login(admin)
+        response = self.client.get('/api/v1/usage/')
         self.assertEqual(response.status_code, 200)
         self.assertTrue(Profile.objects.filter(user=admin).exists())

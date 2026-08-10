@@ -11,7 +11,6 @@ from django.contrib.auth import login, logout
 from django.contrib.auth.decorators import login_required
 from django.contrib.auth.models import User
 from django.core import signing
-from django.core.cache import cache
 from django.shortcuts import redirect, render
 from django.views.decorators.http import require_POST
 
@@ -19,7 +18,7 @@ from .models import APIKey
 from .serializers import ProfileSerializer
 from .services import (
     EmailAlreadyRegistered, LOGIN_LINK_MAX_AGE, LOGIN_SALT,
-    create_account, get_or_create_profile, send_login_link_email, send_verification_email,
+    create_account, get_current_usage, get_or_create_profile, send_login_link_email, send_verification_email,
 )
 
 
@@ -86,7 +85,7 @@ def dashboard(request):
     return render(request, 'accounts/dashboard.html', {
         'profile': ProfileSerializer(profile).data,
         'api_key': active_key.key if active_key else None,
-        'usage': _current_usage(request.user),
+        'usage': get_current_usage(request.user),
     })
 
 
@@ -118,17 +117,3 @@ def regenerate_key(request):
 def logout_view(request):
     logout(request)
     return redirect('landing')
-
-
-def _current_usage(user):
-    """Reads the same cache key DRF's UserRateThrottle writes to, rather than
-    keeping a second counter — see rates' DEFAULT_THROTTLE_CLASSES for why
-    UserRateThrottle keys authenticated requests by user pk.
-    """
-    from rest_framework.throttling import UserRateThrottle
-
-    throttle = UserRateThrottle()
-    cache_key = throttle.cache_format % {'scope': throttle.scope, 'ident': user.pk}
-    history = cache.get(cache_key, [])
-    num_requests, _duration = throttle.parse_rate(throttle.rate)
-    return {'used': len(history), 'limit': num_requests}
