@@ -65,6 +65,28 @@ class GetAllRatesViewTests(APITestCase):
         response = self.client.get('/api/v1/rates/')
         self.assertNotIn('IDR', response.data['rates'])
 
+    def test_base_param_overrides_default(self):
+        response = self.client.get('/api/v1/rates/?base=USD')
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data['base'], 'USD')
+        self.assertEqual(response.data['rates']['EUR'], 0.867)
+        self.assertNotIn('USD', response.data['rates'])
+
+    def test_base_param_case_insensitive(self):
+        response = self.client.get('/api/v1/rates/?base=eur')
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data['base'], 'EUR')
+
+    def test_base_param_any_supported_currency_does_not_collapse_targets(self):
+        response = self.client.get('/api/v1/rates/?base=JPY')
+        self.assertEqual(response.status_code, 200)
+        for currency in ('USD', 'EUR', 'GBP', 'SGD', 'IDR'):
+            self.assertNotEqual(response.data['rates'][currency], 0.0, f'{currency} collapsed to 0.0')
+
+    def test_unsupported_base_param_rejected(self):
+        response = self.client.get('/api/v1/rates/?base=XXX')
+        self.assertEqual(response.status_code, 400)
+
 
 @LOCMEM_CACHE
 class GetSingleRateViewTests(APITestCase):
@@ -211,6 +233,11 @@ class OpenApiSchemaTests(APITestCase):
             p['name'] for p in schema['paths']['/api/v1/rates/{currency}/']['get'].get('parameters', [])
         }
         self.assertIn('symbols', single_rate_params)
+
+        all_rates_params = {
+            p['name'] for p in schema['paths']['/api/v1/rates/']['get'].get('parameters', [])
+        }
+        self.assertEqual(all_rates_params, {'base'})
 
     def test_public_endpoints_declare_response_examples(self):
         """T1.4: an extend_schema `examples=[...]` list silently produces no
