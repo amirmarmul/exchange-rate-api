@@ -3,6 +3,7 @@ from . import views
 
 urlpatterns = [
     path('rates/', views.get_all_rates, name='get-all-rates'),
+    path('rates/history/', views.get_rate_history, name='rate-history'),
     path('rates/<str:currency>/', views.get_single_rate, name='get-single-rate'),
     path('convert/', views.convert_currency, name='convert-currency'),
     path('health/', views.health_check, name='health-check'),

@@ -109,3 +109,12 @@ class TieredThrottleTests(APITestCase):
         self.assertEqual(response.status_code, 200)
         response = self.client.get('/api/v1/rates/EUR/', HTTP_X_API_KEY=self.api_key.key)
         self.assertEqual(response.status_code, 200)
+
+    def test_history_endpoint_also_respects_tiering(self):
+        for _ in range(2):
+            self.assertEqual(self.client.get('/api/v1/rates/history/?target=IDR').status_code, 200)
+        self.assertEqual(self.client.get('/api/v1/rates/history/?target=IDR').status_code, 429)
+
+        for _ in range(3):
+            response = self.client.get('/api/v1/rates/history/?target=IDR', HTTP_X_API_KEY=self.api_key.key)
+            self.assertEqual(response.status_code, 200)

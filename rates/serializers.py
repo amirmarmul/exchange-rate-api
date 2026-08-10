@@ -35,3 +35,19 @@ class HealthSerializer(serializers.Serializer):
     source = serializers.CharField(allow_null=True)
     last_update = serializers.CharField()
     supported_currencies = serializers.ListField(child=serializers.CharField())
+
+
+class RateHistoryPointSerializer(serializers.Serializer):
+    """A single day's rate in a history series."""
+    date = serializers.DateField()
+    rate = serializers.FloatField()
+
+
+class RateHistorySerializer(serializers.Serializer):
+    """Serializer for a base->target rate history series."""
+    base = serializers.CharField()
+    target = serializers.CharField()
+    from_date = serializers.DateField()
+    to_date = serializers.DateField()
+    count = serializers.IntegerField()
+    data = RateHistoryPointSerializer(many=True)

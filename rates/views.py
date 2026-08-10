@@ -1,15 +1,26 @@
+from datetime import datetime, timedelta
+
 from rest_framework import status
 from rest_framework.decorators import api_view
 from rest_framework.response import Response
 from django.core.cache import cache
+from django.utils import timezone
 from drf_spectacular.utils import extend_schema, OpenApiParameter
 from drf_spectacular.types import OpenApiTypes
 
 from .services import (
     ExchangeRateService, SUPPORTED_CURRENCIES, BASE_CURRENCY, RATES_ENDPOINT_BASE,
-    compute_cross_rates,
+    compute_cross_rates, compute_history_series,
 )
-from .serializers import ExchangeRateSerializer, SingleRateSerializer, ConversionSerializer, HealthSerializer
+from .serializers import (
+    ExchangeRateSerializer, SingleRateSerializer, ConversionSerializer, HealthSerializer,
+    RateHistorySerializer,
+)
+
+# History range defaults/limits (days). Cap keeps a single query from
+# scanning an unbounded RateSnapshot range as history accumulates.
+DEFAULT_HISTORY_RANGE_DAYS = 30
+MAX_HISTORY_RANGE_DAYS = 365
 
 
 @api_view(['GET'])
@@ -25,6 +36,91 @@ def get_all_rates(request):
         'rates': cross_rates,
         'source': rates['source'],
         'expires_at': rates['expires_at'],
+    })
+    return Response(serializer.data)
+
+
+@extend_schema(parameters=[
+    OpenApiParameter(
+        name='base', type=OpenApiTypes.STR, required=False,
+        description='Base currency the rate is quoted from. Defaults to USD.',
+    ),
+    OpenApiParameter(
+        name='target', type=OpenApiTypes.STR, required=True,
+        description='Target currency to quote the base against, e.g. IDR.',
+    ),
+    OpenApiParameter(
+        name='from', type=OpenApiTypes.STR, required=False,
+        description='Start date (YYYY-MM-DD), inclusive. Defaults to 30 days before `to`.',
+    ),
+    OpenApiParameter(
+        name='to', type=OpenApiTypes.STR, required=False,
+        description='End date (YYYY-MM-DD), inclusive. Defaults to today.',
+    ),
+])
+@api_view(['GET'])
+def get_rate_history(request):
+    """Time series of a base->target rate, built from daily RateSnapshot rows.
+
+    Snapshots only start accumulating once capture_rate_snapshot has run, so
+    a valid range with no captured days yet returns an empty `data` list
+    rather than an error.
+    """
+    all_currencies = SUPPORTED_CURRENCIES + [BASE_CURRENCY]
+
+    base_currency = request.query_params.get('base', BASE_CURRENCY).upper()
+    target_currency = request.query_params.get('target', '').upper()
+
+    if not target_currency:
+        return Response(
+            {'error': 'target parameter is required'},
+            status=status.HTTP_400_BAD_REQUEST
+        )
+    if base_currency not in all_currencies:
+        return Response(
+            {'error': f'Currency {base_currency} not supported'},
+            status=status.HTTP_400_BAD_REQUEST
+        )
+    if target_currency not in all_currencies:
+        return Response(
+            {'error': f'Currency {target_currency} not supported'},
+            status=status.HTTP_400_BAD_REQUEST
+        )
+
+    to_param = request.query_params.get('to')
+    from_param = request.query_params.get('from')
+    try:
+        date_to = datetime.strptime(to_param, '%Y-%m-%d').date() if to_param else timezone.now().date()
+        date_from = (
+            datetime.strptime(from_param, '%Y-%m-%d').date() if from_param
+            else date_to - timedelta(days=DEFAULT_HISTORY_RANGE_DAYS)
+        )
+    except ValueError:
+        return Response(
+            {'error': 'from/to must be in YYYY-MM-DD format'},
+            status=status.HTTP_400_BAD_REQUEST
+        )
+
+    if date_from > date_to:
+        return Response(
+            {'error': 'from must not be after to'},
+            status=status.HTTP_400_BAD_REQUEST
+        )
+    if (date_to - date_from).days > MAX_HISTORY_RANGE_DAYS:
+        return Response(
+            {'error': f'Range cannot exceed {MAX_HISTORY_RANGE_DAYS} days'},
+            status=status.HTTP_400_BAD_REQUEST
+        )
+
+    series = compute_history_series(base_currency, target_currency, date_from, date_to)
+
+    serializer = RateHistorySerializer({
+        'base': base_currency,
+        'target': target_currency,
+        'from_date': date_from,
+        'to_date': date_to,
+        'count': len(series),
+        'data': series,
     })
     return Response(serializer.data)
 

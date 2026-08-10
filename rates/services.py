@@ -4,6 +4,8 @@ from django.core.cache import cache
 from datetime import datetime, timedelta
 import logging
 
+from .models import RateSnapshot
+
 logger = logging.getLogger(__name__)
 
 # Fallback rates if API is down
@@ -90,6 +92,39 @@ def compute_cross_rates(usd_rates, base_currency, currencies=None):
         value = usd_rate / base_rate
         cross_rates[other] = round(value, rate_precision(other, value))
     return cross_rates
+
+
+def compute_history_series(base_currency, target_currency, date_from, date_to):
+    """Build a [{date, rate}] series for base_currency->target_currency.
+
+    Reuses the same USD-quoted convention RateSnapshot is captured under
+    (currency -> its USD rate, USD itself implicit at 1.0 and never stored),
+    so each day's rate is target_usd_rate / base_usd_rate, mirroring
+    ExchangeRateService.convert. A day missing a snapshot for either
+    currency is skipped rather than guessed at — callers see an empty (or
+    partial) series instead of a fabricated rate.
+    """
+    needed_currencies = {c for c in (base_currency, target_currency) if c != BASE_CURRENCY}
+    snapshots = RateSnapshot.objects.filter(
+        currency__in=needed_currencies,
+        captured_date__gte=date_from,
+        captured_date__lte=date_to,
+    )
+
+    usd_rates_by_date = {}
+    for snapshot in snapshots:
+        usd_rates_by_date.setdefault(snapshot.captured_date, {})[snapshot.currency] = snapshot.usd_rate
+
+    series = []
+    for day in sorted(usd_rates_by_date):
+        day_rates = usd_rates_by_date[day]
+        base_rate = 1.0 if base_currency == BASE_CURRENCY else day_rates.get(base_currency)
+        target_rate = 1.0 if target_currency == BASE_CURRENCY else day_rates.get(target_currency)
+        if base_rate is None or target_rate is None:
+            continue
+        value = target_rate / base_rate
+        series.append({'date': day, 'rate': round(value, rate_precision(target_currency, value))})
+    return series
 
 
 class ExchangeRateService:
