@@ -5,8 +5,10 @@ register/login pages are thin wrappers rather than a separate implementation.
 from django.conf import settings
 from django.contrib.auth.models import User
 from django.core import signing
+from django.core.cache import cache
 from django.core.mail import send_mail
 from django.urls import reverse
+from rest_framework.throttling import UserRateThrottle
 
 from .models import Profile, APIKey, TRIAL_PERIOD_DAYS
 
@@ -75,3 +77,19 @@ def send_login_link_email(request, user):
         from_email=settings.DEFAULT_FROM_EMAIL,
         recipient_list=[user.email],
     )
+
+
+def get_current_usage(user):
+    """Requests made by `user` within the current Starter throttle window.
+
+    Reads the same cache key DRF's UserRateThrottle already writes on every
+    authenticated request, rather than keeping a second counter — no extra
+    write on the hot request path, just a read of data that's already
+    there. Shared by the portal dashboard and GET /api/v1/usage/, so
+    there's exactly one implementation of "how much has this user used."
+    """
+    throttle = UserRateThrottle()
+    cache_key = throttle.cache_format % {'scope': throttle.scope, 'ident': user.pk}
+    history = cache.get(cache_key, [])
+    num_requests, _duration = throttle.parse_rate(throttle.rate)
+    return {'used': len(history), 'limit': num_requests}

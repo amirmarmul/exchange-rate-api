@@ -10,9 +10,9 @@ from rest_framework.views import APIView
 from drf_spectacular.utils import extend_schema
 
 from .models import Profile, TRIAL_PERIOD_DAYS
-from .serializers import RegisterSerializer, RegisterResponseSerializer, ProfileSerializer
+from .serializers import RegisterSerializer, RegisterResponseSerializer, ProfileSerializer, UsageSerializer
 from .services import (
-    EmailAlreadyRegistered, create_account, get_or_create_profile,
+    EmailAlreadyRegistered, create_account, get_current_usage, get_or_create_profile,
     send_verification_email, VERIFICATION_SALT,
 )
 
@@ -74,6 +74,30 @@ class ProfileView(APIView):
         serializer = ProfileSerializer(get_or_create_profile(request.user), data=request.data, partial=True)
         serializer.is_valid(raise_exception=True)
         serializer.save()
+        return Response(serializer.data)
+
+
+class UsageView(APIView):
+    """GET /api/v1/usage/ — current-hour request usage vs the Starter tier
+    limit. Works for either an API-key caller or a session-authenticated
+    portal user, same as ProfileView. Backed by get_current_usage(), which
+    reads DRF's own UserRateThrottle cache entry rather than a second
+    counter, so calling this adds no extra tracking on the hot request
+    path — it does count toward that same quota, though, like any other
+    authenticated call.
+    """
+    permission_classes = [IsAuthenticated]
+
+    @extend_schema(responses=UsageSerializer)
+    def get(self, request):
+        profile = get_or_create_profile(request.user)
+        usage = get_current_usage(request.user)
+        serializer = UsageSerializer({
+            'tier': profile.tier,
+            'used': usage['used'],
+            'limit': usage['limit'],
+            'remaining': max(0, usage['limit'] - usage['used']),
+        })
         return Response(serializer.data)
 
 

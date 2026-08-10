@@ -25,3 +25,10 @@ class ProfileSerializer(serializers.ModelSerializer):
         model = Profile
         fields = ['email', 'full_name', 'address', 'tier', 'email_verified', 'registered_at']
         read_only_fields = ['tier', 'email_verified', 'registered_at']
+
+
+class UsageSerializer(serializers.Serializer):
+    tier = serializers.CharField()
+    used = serializers.IntegerField()
+    limit = serializers.IntegerField()
+    remaining = serializers.IntegerField()
