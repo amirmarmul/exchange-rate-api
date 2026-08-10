@@ -61,8 +61,8 @@
   The REST API below works the same whether you're a person in a terminal or
   an agent making HTTP calls. If your agent speaks MCP instead (Claude
   Desktop, Claude Code), skip straight to the
-  <a href="https://github.com/amirmarmul/exchange-rate-api/tree/master/mcp_server">MCP server</a>
-  in the reference list — same data, no HTTP client code required.
+  <a href="{% url 'mcp-page' %}">MCP server</a>
+  setup guide — same data, no HTTP client code required.
 </p>
 <div class="code-block">
   <button class="copy-btn" type="button" onclick="copyQuickstart(this)">Copy</button>
@@ -108,15 +108,26 @@ curl {{ request.scheme }}://{{ request.get_host }}/api/v1/rates/ -H "X-API-Key: 
   </div>
 </div>
 
-<h2>Reference</h2>
+<h2>3 ways to use this API</h2>
+
+<h3>🧑 Human</h3>
 <ul>
   <li><a href="/swagger/">Swagger UI</a> — interactive docs, try requests in the browser</li>
   <li><a href="/redoc/">Redoc</a> — readable API reference</li>
-  <li><a href="/api/schema/">OpenAPI schema</a> (raw JSON/YAML) — for tool-calling agents</li>
-  <li><a href="/llms.txt">llms.txt</a> — plain-text summary for LLM agents</li>
   <li><a href="https://github.com/amirmarmul/exchange-rate-api/blob/master/postman/exchange-rate-api.postman_collection.json">Postman collection</a> — import and run every endpoint with example params</li>
   <li><a href="{% url 'status-page' %}">Status page</a> — real recorded uptime history, not a marketing number</li>
-  <li><a href="https://github.com/amirmarmul/exchange-rate-api/tree/master/mcp_server">MCP server</a> — rates/convert/history/fluctuation as tools for Claude Desktop, Claude Code, etc.</li>
+</ul>
+
+<h3>🤖 Agent — HTTP</h3>
+<ul>
+  <li><a href="/api/schema/">OpenAPI schema</a> (raw JSON/YAML) — for tool-calling agents that read OpenAPI</li>
+  <li><a href="/llms.txt">llms.txt</a> — plain-text endpoint summary for LLM agents</li>
+</ul>
+
+<h3>🔌 Agent — MCP</h3>
+<ul>
+  <li><a href="{% url 'mcp-page' %}">MCP server</a> — <code>get_rates</code>/<code>convert</code>/<code>get_history</code>/<code>get_fluctuation</code>
+    as native tools for Claude Desktop, Claude Code, and other MCP clients — config copy-paste, API key setup, troubleshooting</li>
 </ul>
 
 <script>

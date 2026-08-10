@@ -9,6 +9,7 @@ from django.contrib.auth.models import User
 from django.core import mail, signing
 from django.core.cache import cache
 from django.test import TestCase, override_settings
+from django.urls import reverse
 from django.utils import timezone
 
 from accounts.models import Profile, APIKey
@@ -37,6 +38,48 @@ class LandingAndLlmsTxtTests(TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response['Content-Type'], 'text/plain; charset=utf-8')
         self.assertIn(b'/api/v1/', response.content)
+
+    def test_landing_links_to_mcp_page_not_raw_github(self):
+        response = self.client.get('/')
+        self.assertContains(response, '/mcp/')
+        self.assertNotContains(response, 'github.com/amirmarmul/exchange-rate-api/tree/master/mcp_server')
+
+    def test_llms_txt_links_to_mcp_page_not_raw_github(self):
+        response = self.client.get('/llms.txt')
+        self.assertIn(b'/mcp/', response.content)
+        self.assertNotIn(b'github.com/amirmarmul/exchange-rate-api/tree/master/mcp_server', response.content)
+
+    def test_landing_frames_three_ways_to_use(self):
+        response = self.client.get('/')
+        for heading in ('Human', 'Agent — HTTP', 'Agent — MCP'):
+            self.assertContains(response, heading)
+
+
+class MCPPageTests(TestCase):
+
+    def test_loads(self):
+        response = self.client.get('/mcp/')
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, 'MCP Server')
+
+    def test_lists_all_four_tools(self):
+        response = self.client.get('/mcp/')
+        for tool in ('get_rates', 'convert', 'get_history', 'get_fluctuation'):
+            self.assertContains(response, f'<code>{tool}</code>')
+
+    def test_shows_copy_paste_client_config(self):
+        response = self.client.get('/mcp/')
+        self.assertContains(response, 'mcpServers')
+        self.assertContains(response, 'EXCHANGE_RATE_API_KEY')
+        self.assertContains(response, 'mcp_server/server.py')
+
+    def test_links_to_registration_for_api_key(self):
+        response = self.client.get('/mcp/')
+        self.assertContains(response, reverse('portal-register'))
+
+    def test_nav_links_to_mcp_page(self):
+        response = self.client.get('/')
+        self.assertContains(response, reverse('mcp-page'))
 
 
 @LOCMEM_CACHE

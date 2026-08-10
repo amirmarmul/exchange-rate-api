@@ -66,6 +66,7 @@
   <nav>
     <a href="{% url 'landing' %}">Home</a>
     <a href="/swagger/">API docs</a>
+    <a href="{% url 'mcp-page' %}">MCP</a>
     <a href="{% url 'status-page' %}">Status</a>
     {% if user.is_authenticated %}
       <a href="{% url 'portal-dashboard' %}">Dashboard</a>

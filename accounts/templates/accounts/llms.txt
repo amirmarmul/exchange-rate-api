@@ -31,8 +31,8 @@ use is allowed on both tiers, no attribution required, no base-currency lock.
 If your agent speaks MCP instead of raw HTTP (Claude Desktop, Claude Code),
 use the MCP server instead of calling these endpoints directly: 4 tools
 (get_rates, convert, get_history, get_fluctuation) that proxy this same API.
-See https://github.com/amirmarmul/exchange-rate-api/tree/master/mcp_server
-for install + client config.
+See {{ request.scheme }}://{{ request.get_host }}/mcp/ for install + client
+config.
 
 ## Full machine-readable spec
 
