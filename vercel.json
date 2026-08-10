@@ -1,0 +1,13 @@
+{
+  "functions": {
+    "config/wsgi.py": {
+      "maxDuration": 60
+    }
+  },
+  "crons": [
+    {
+      "path": "/api/v1/internal/capture-snapshot/",
+      "schedule": "0 0 * * *"
+    }
+  ]
+}

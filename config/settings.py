@@ -13,6 +13,7 @@ https://docs.djangoproject.com/en/4.2/ref/settings/
 import os
 from pathlib import Path
 from dotenv import load_dotenv
+import dj_database_url
 
 # Build paths inside the project like this: BASE_DIR / 'subdir'.
 BASE_DIR = Path(__file__).resolve().parent.parent
@@ -93,12 +94,20 @@ WSGI_APPLICATION = 'config.wsgi.application'
 
 # Database
 # https://docs.djangoproject.com/en/4.2/ref/settings/#databases
+# Reads DATABASE_URL when set (production Postgres, e.g. Neon on Vercel) and
+# falls back to local sqlite3 otherwise so docker-compose/local dev/CI are
+# unaffected. conn_max_age=0 is deliberate, not the library default we forgot
+# to set: on serverless (Vercel) each invocation is a fresh process, so a
+# persistent connection pool at the Django level just leaks connections
+# against Neon's connection limit instead of reusing them — pooling there is
+# handled by Neon's own pooled connection string (the "-pooler" host).
 
 DATABASES = {
-    'default': {
-        'ENGINE': 'django.db.backends.sqlite3',
-        'NAME': BASE_DIR / 'db.sqlite3',
-    }
+    'default': dj_database_url.config(
+        default=f'sqlite:///{BASE_DIR / "db.sqlite3"}',
+        conn_max_age=0,
+        ssl_require=bool(os.environ.get('DATABASE_URL', '').startswith('postgres')),
+    )
 }
 
 
@@ -192,10 +201,12 @@ SPECTACULAR_SETTINGS = {
 }
 
 # Caching Configuration
+# REDIS_URL is set in production (e.g. Upstash on Vercel, rediss:// scheme);
+# falls back to the docker-compose 'redis' service for local dev/CI.
 CACHES = {
     'default': {
         'BACKEND': 'django_redis.cache.RedisCache',
-        'LOCATION': 'redis://redis:6379/1',
+        'LOCATION': os.environ.get('REDIS_URL', 'redis://redis:6379/1'),
         'OPTIONS': {
             'CLIENT_CLASS': 'django_redis.client.DefaultClient',
         },
