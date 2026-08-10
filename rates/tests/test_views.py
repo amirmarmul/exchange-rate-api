@@ -188,6 +188,93 @@ class ConvertCurrencyViewTests(APITestCase):
 
 
 @LOCMEM_CACHE
+class BatchConvertViewTests(APITestCase):
+
+    def setUp(self):
+        _disable_throttling(self)
+        patcher = patch.object(ExchangeRateService, 'get_rates', return_value=FIXED_RATES)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def test_multiple_conversions_in_one_call(self):
+        response = self.client.post('/api/v1/convert/batch/', {
+            'conversions': [
+                {'pair': 'USDIDR', 'amount': 100},
+                {'from': 'EUR', 'to': 'GBP', 'amount': 50},
+            ],
+        }, format='json')
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data['count'], 2)
+        self.assertEqual(response.data['results'][0]['index'], 0)
+        self.assertEqual(response.data['results'][0]['pair'], 'USDIDR')
+        self.assertEqual(response.data['results'][0]['result'], round(100 * 17936.3, 2))
+        self.assertEqual(response.data['results'][1]['index'], 1)
+        self.assertEqual(response.data['results'][1]['from_currency'], 'EUR')
+        self.assertEqual(response.data['results'][1]['to_currency'], 'GBP')
+
+    def test_amount_defaults_to_one_per_item(self):
+        response = self.client.post('/api/v1/convert/batch/', {
+            'conversions': [{'pair': 'USDIDR'}],
+        }, format='json')
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data['results'][0]['amount'], 1.0)
+
+    def test_one_invalid_item_does_not_fail_the_whole_batch(self):
+        response = self.client.post('/api/v1/convert/batch/', {
+            'conversions': [
+                {'pair': 'USDIDR', 'amount': 100},
+                {'pair': 'USDXXX', 'amount': 10},
+                {'from': 'EUR', 'to': 'GBP', 'amount': 50},
+            ],
+        }, format='json')
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data['count'], 3)
+        self.assertNotIn('error', response.data['results'][0])
+        self.assertEqual(response.data['results'][1]['index'], 1)
+        self.assertIn('error', response.data['results'][1])
+        self.assertNotIn('error', response.data['results'][2])
+
+    def test_negative_amount_item_reported_as_error_not_batch_failure(self):
+        response = self.client.post('/api/v1/convert/batch/', {
+            'conversions': [{'pair': 'USDIDR', 'amount': -5}],
+        }, format='json')
+        self.assertEqual(response.status_code, 200)
+        self.assertIn('error', response.data['results'][0])
+
+    def test_non_object_item_reported_as_error(self):
+        response = self.client.post('/api/v1/convert/batch/', {
+            'conversions': ['USDIDR'],
+        }, format='json')
+        self.assertEqual(response.status_code, 200)
+        self.assertIn('error', response.data['results'][0])
+
+    def test_missing_conversions_rejected(self):
+        response = self.client.post('/api/v1/convert/batch/', {}, format='json')
+        self.assertEqual(response.status_code, 400)
+
+    def test_conversions_not_a_list_rejected(self):
+        response = self.client.post('/api/v1/convert/batch/', {'conversions': 'USDIDR'}, format='json')
+        self.assertEqual(response.status_code, 400)
+
+    def test_empty_conversions_list_rejected(self):
+        response = self.client.post('/api/v1/convert/batch/', {'conversions': []}, format='json')
+        self.assertEqual(response.status_code, 400)
+
+    def test_batch_over_max_size_rejected(self):
+        response = self.client.post('/api/v1/convert/batch/', {
+            'conversions': [{'pair': 'USDIDR'}] * 51,
+        }, format='json')
+        self.assertEqual(response.status_code, 400)
+
+    def test_batch_at_max_size_accepted(self):
+        response = self.client.post('/api/v1/convert/batch/', {
+            'conversions': [{'pair': 'USDIDR'}] * 50,
+        }, format='json')
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data['count'], 50)
+
+
+@LOCMEM_CACHE
 class HealthCheckViewTests(APITestCase):
 
     def setUp(self):
@@ -249,18 +336,29 @@ class OpenApiSchemaTests(APITestCase):
         schema = json.loads(response.content)
 
         endpoints_and_codes = [
-            ('/api/v1/rates/', '200'),
-            ('/api/v1/rates/{currency}/', '200'),
-            ('/api/v1/convert/', '200'),
-            ('/api/v1/rates/history/', '200'),
-            ('/api/v1/rates/fluctuation/', '200'),
-            ('/api/v1/health/', '200'),
-            ('/api/v1/health/', '503'),
+            ('get', '/api/v1/rates/', '200'),
+            ('get', '/api/v1/rates/{currency}/', '200'),
+            ('get', '/api/v1/convert/', '200'),
+            ('get', '/api/v1/rates/history/', '200'),
+            ('get', '/api/v1/rates/fluctuation/', '200'),
+            ('get', '/api/v1/health/', '200'),
+            ('get', '/api/v1/health/', '503'),
+            ('post', '/api/v1/convert/batch/', '200'),
         ]
-        for path, code in endpoints_and_codes:
-            response_schema = schema['paths'][path]['get']['responses'][code]
+        for method, path, code in endpoints_and_codes:
+            response_schema = schema['paths'][path][method]['responses'][code]
             examples = response_schema.get('content', {}).get('application/json', {}).get('examples', {})
-            self.assertTrue(examples, f'{path} [{code}] has no response examples in the schema')
+            self.assertTrue(examples, f'{method.upper()} {path} [{code}] has no response examples in the schema')
+
+    def test_batch_convert_declares_request_body_and_examples(self):
+        response = self.client.get('/api/schema/?format=json')
+        schema = json.loads(response.content)
+
+        request_body = schema['paths']['/api/v1/convert/batch/']['post']['requestBody']
+        body_schema = request_body['content']['application/json']['schema']
+        self.assertIn('conversions', body_schema.get('properties', {}))
+        request_examples = request_body['content']['application/json'].get('examples', {})
+        self.assertTrue(request_examples, 'POST /convert/batch/ has no request body examples in the schema')
 
 
 FIXED_RATES_WITH_APAC = {

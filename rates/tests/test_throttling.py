@@ -127,3 +127,15 @@ class TieredThrottleTests(APITestCase):
         for _ in range(3):
             response = self.client.get('/api/v1/rates/fluctuation/?target=IDR', HTTP_X_API_KEY=self.api_key.key)
             self.assertEqual(response.status_code, 200)
+
+    def test_batch_convert_endpoint_also_respects_tiering(self):
+        body = {'conversions': [{'pair': 'USDIDR'}]}
+        for _ in range(2):
+            self.assertEqual(self.client.post('/api/v1/convert/batch/', body, format='json').status_code, 200)
+        self.assertEqual(self.client.post('/api/v1/convert/batch/', body, format='json').status_code, 429)
+
+        for _ in range(3):
+            response = self.client.post(
+                '/api/v1/convert/batch/', body, format='json', HTTP_X_API_KEY=self.api_key.key
+            )
+            self.assertEqual(response.status_code, 200)

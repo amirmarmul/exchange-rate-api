@@ -17,7 +17,7 @@ from .services import (
 )
 from .serializers import (
     ExchangeRateSerializer, SingleRateSerializer, ConversionSerializer, HealthSerializer,
-    RateHistorySerializer, RateFluctuationSerializer,
+    RateHistorySerializer, RateFluctuationSerializer, BatchConversionResponseSerializer,
 )
 
 # History/fluctuation range defaults/limits (days). Cap keeps a single query
@@ -78,6 +78,44 @@ def _parse_currency_range_params(request, all_currencies):
         )
 
     return base_currency, target_currency, date_from, date_to, None
+
+
+def _parse_conversion_params(params, all_currencies):
+    """Shared pair/from/to/amount parsing + validation for /convert/ and
+    /convert/batch/. `params` just needs a dict-like `.get(key, default)` —
+    both a GET request's `query_params` and a single item from a batch POST
+    body satisfy that. Returns (from_currency, to_currency, amount,
+    error_message) — error_message is None on success, otherwise the other
+    three are meaningless and the caller should surface it as a 400.
+    """
+    pair_param = params.get('pair')
+    if pair_param:
+        pair_param = str(pair_param).strip().upper()
+        if len(pair_param) != 6:
+            return None, None, None, 'pair must be 6 characters in BASEQUOTE format, e.g. USDIDR'
+        from_currency, to_currency = pair_param[:3], pair_param[3:]
+    else:
+        from_currency = str(params.get('from', 'USD')).upper()
+        to_currency = str(params.get('to', '')).upper()
+
+    if not to_currency:
+        return None, None, None, 'to (or pair) is required'
+
+    if from_currency not in all_currencies:
+        return None, None, None, f'Currency {from_currency} not supported'
+
+    if to_currency not in all_currencies:
+        return None, None, None, f'Currency {to_currency} not supported'
+
+    amount = params.get('amount', 1.0)
+    try:
+        amount = float(amount)
+        if amount < 0:
+            return None, None, None, 'Amount must be positive'
+    except (TypeError, ValueError):
+        return None, None, None, 'Invalid amount'
+
+    return from_currency, to_currency, amount, None
 
 
 @extend_schema(
@@ -416,50 +454,9 @@ def convert_currency(request):
     """
     all_currencies = SUPPORTED_CURRENCIES + [BASE_CURRENCY]
 
-    pair_param = request.query_params.get('pair')
-    if pair_param:
-        pair_param = pair_param.strip().upper()
-        if len(pair_param) != 6:
-            return Response(
-                {'error': 'pair must be 6 characters in BASEQUOTE format, e.g. USDIDR'},
-                status=status.HTTP_400_BAD_REQUEST
-            )
-        from_currency, to_currency = pair_param[:3], pair_param[3:]
-    else:
-        from_currency = request.query_params.get('from', 'USD').upper()
-        to_currency = request.query_params.get('to', '').upper()
-
-    if not to_currency:
-        return Response(
-            {'error': 'to parameter is required'},
-            status=status.HTTP_400_BAD_REQUEST
-        )
-
-    if from_currency not in all_currencies:
-        return Response(
-            {'error': f'Currency {from_currency} not supported'},
-            status=status.HTTP_400_BAD_REQUEST
-        )
-
-    if to_currency not in all_currencies:
-        return Response(
-            {'error': f'Currency {to_currency} not supported'},
-            status=status.HTTP_400_BAD_REQUEST
-        )
-
-    amount = request.query_params.get('amount', 1.0)
-    try:
-        amount = float(amount)
-        if amount < 0:
-            return Response(
-                {'error': 'Amount must be positive'},
-                status=status.HTTP_400_BAD_REQUEST
-            )
-    except ValueError:
-        return Response(
-            {'error': 'Invalid amount'},
-            status=status.HTTP_400_BAD_REQUEST
-        )
+    from_currency, to_currency, amount, error = _parse_conversion_params(request.query_params, all_currencies)
+    if error:
+        return Response({'error': error}, status=status.HTTP_400_BAD_REQUEST)
 
     result = ExchangeRateService.convert(from_currency, to_currency, amount)
 
@@ -472,6 +469,119 @@ def convert_currency(request):
     result['pair'] = f'{from_currency}{to_currency}'
     serializer = ConversionSerializer(result)
     return Response(serializer.data)
+
+
+# Cap on how many conversions one /convert/batch/ call can request, so a
+# single request can't force an unbounded number of cache reads/serializer
+# passes (all cheap individually, but not free at arbitrary scale).
+MAX_BATCH_SIZE = 50
+
+
+@extend_schema(
+    request={
+        'application/json': {
+            'type': 'object',
+            'properties': {
+                'conversions': {
+                    'type': 'array',
+                    'maxItems': MAX_BATCH_SIZE,
+                    'items': {
+                        'type': 'object',
+                        'properties': {
+                            'pair': {'type': 'string', 'example': 'USDIDR'},
+                            'from': {'type': 'string', 'example': 'USD'},
+                            'to': {'type': 'string', 'example': 'IDR'},
+                            'amount': {'type': 'number', 'example': 100},
+                        },
+                    },
+                },
+            },
+            'required': ['conversions'],
+        },
+    },
+    responses=BatchConversionResponseSerializer,
+    examples=[
+        OpenApiExample(
+            'Three conversions, one invalid',
+            summary='pair and from/to forms can be mixed in one batch',
+            value={'conversions': [
+                {'pair': 'USDIDR', 'amount': 100},
+                {'from': 'EUR', 'to': 'GBP', 'amount': 50},
+                {'pair': 'USDXXX', 'amount': 10},
+            ]},
+            request_only=True,
+        ),
+        OpenApiExample(
+            'Batch result, one item failed',
+            value={
+                'count': 3,
+                'results': [
+                    {
+                        'index': 0, 'from_currency': 'USD', 'to_currency': 'IDR', 'pair': 'USDIDR',
+                        'amount': 100.0, 'result': 1786219.0, 'rate': 17862.19,
+                        'timestamp': '2026-08-10T06:00:00Z',
+                    },
+                    {
+                        'index': 1, 'from_currency': 'EUR', 'to_currency': 'GBP', 'pair': 'EURGBP',
+                        'amount': 50.0, 'result': 42.85, 'rate': 0.857,
+                        'timestamp': '2026-08-10T06:00:00Z',
+                    },
+                    {'index': 2, 'error': 'Currency XXX not supported'},
+                ],
+            },
+            response_only=True,
+            status_codes=['200'],
+        ),
+    ],
+)
+@api_view(['POST'])
+def convert_batch(request):
+    """Convert many pairs/amounts in a single call.
+
+    Body: {"conversions": [{"pair": "USDIDR", "amount": 100}, {"from": "EUR",
+    "to": "GBP", "amount": 50}, ...]}. Each item accepts the same pair (or
+    from/to) + amount form as GET /convert/. A malformed *request* (missing/
+    non-list `conversions`, empty, or over MAX_BATCH_SIZE) is a single 400;
+    a malformed *item* inside an otherwise-valid batch doesn't fail the
+    whole call — it comes back as {"index": i, "error": "..."} alongside
+    the successful results, so one bad pair in a batch of 50 doesn't cost
+    the other 49.
+    """
+    all_currencies = SUPPORTED_CURRENCIES + [BASE_CURRENCY]
+
+    conversions = request.data.get('conversions') if isinstance(request.data, dict) else None
+    if not isinstance(conversions, list) or not conversions:
+        return Response(
+            {'error': 'conversions must be a non-empty list'},
+            status=status.HTTP_400_BAD_REQUEST
+        )
+    if len(conversions) > MAX_BATCH_SIZE:
+        return Response(
+            {'error': f'Batch cannot exceed {MAX_BATCH_SIZE} conversions'},
+            status=status.HTTP_400_BAD_REQUEST
+        )
+
+    results = []
+    for index, item in enumerate(conversions):
+        if not isinstance(item, dict):
+            results.append({'index': index, 'error': 'Each item in conversions must be an object'})
+            continue
+
+        from_currency, to_currency, amount, error = _parse_conversion_params(item, all_currencies)
+        if error:
+            results.append({'index': index, 'error': error})
+            continue
+
+        result = ExchangeRateService.convert(from_currency, to_currency, amount)
+        if result is None:
+            results.append({'index': index, 'error': 'Conversion failed'})
+            continue
+
+        result['pair'] = f'{from_currency}{to_currency}'
+        serializer = ConversionSerializer(result)
+        results.append({'index': index, **serializer.data})
+
+    return Response({'count': len(results), 'results': results})
 
 
 @extend_schema(

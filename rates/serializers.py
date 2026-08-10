@@ -65,3 +65,25 @@ class RateFluctuationSerializer(serializers.Serializer):
     end_rate = serializers.FloatField(allow_null=True)
     change = serializers.FloatField(allow_null=True)
     change_pct = serializers.FloatField(allow_null=True)
+
+
+class BatchConversionResultSerializer(serializers.Serializer):
+    """One item in a batch conversion response: either a successful
+    conversion (index + the same fields as ConversionSerializer) or
+    {index, error} for an item that failed validation/conversion.
+    """
+    index = serializers.IntegerField()
+    error = serializers.CharField(required=False)
+    from_currency = serializers.CharField(required=False)
+    to_currency = serializers.CharField(required=False)
+    pair = serializers.CharField(required=False)
+    amount = serializers.FloatField(required=False)
+    result = serializers.FloatField(required=False)
+    rate = serializers.FloatField(required=False)
+    timestamp = serializers.CharField(required=False)
+
+
+class BatchConversionResponseSerializer(serializers.Serializer):
+    """Serializer for the /convert/batch/ response."""
+    count = serializers.IntegerField()
+    results = BatchConversionResultSerializer(many=True)
