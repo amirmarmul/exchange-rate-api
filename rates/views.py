@@ -13,17 +13,71 @@ from drf_spectacular.types import OpenApiTypes
 
 from .services import (
     ExchangeRateService, SUPPORTED_CURRENCIES, BASE_CURRENCY, RATES_ENDPOINT_BASE,
-    compute_cross_rates, compute_history_series, capture_todays_snapshots,
+    compute_cross_rates, compute_history_series, compute_fluctuation, capture_todays_snapshots,
 )
 from .serializers import (
     ExchangeRateSerializer, SingleRateSerializer, ConversionSerializer, HealthSerializer,
-    RateHistorySerializer,
+    RateHistorySerializer, RateFluctuationSerializer,
 )
 
-# History range defaults/limits (days). Cap keeps a single query from
-# scanning an unbounded RateSnapshot range as history accumulates.
+# History/fluctuation range defaults/limits (days). Cap keeps a single query
+# from scanning an unbounded RateSnapshot range as history accumulates.
 DEFAULT_HISTORY_RANGE_DAYS = 30
 MAX_HISTORY_RANGE_DAYS = 365
+
+
+def _parse_currency_range_params(request, all_currencies):
+    """Shared base/target/from/to parsing + validation for /rates/history/
+    and /rates/fluctuation/, which both query a base->target rate over a
+    date range. Returns (base_currency, target_currency, date_from, date_to,
+    error_response) — error_response is None on success, otherwise the
+    other four are meaningless and the caller should return it as-is.
+    """
+    base_currency = request.query_params.get('base', BASE_CURRENCY).upper()
+    target_currency = request.query_params.get('target', '').upper()
+
+    if not target_currency:
+        return None, None, None, None, Response(
+            {'error': 'target parameter is required'},
+            status=status.HTTP_400_BAD_REQUEST
+        )
+    if base_currency not in all_currencies:
+        return None, None, None, None, Response(
+            {'error': f'Currency {base_currency} not supported'},
+            status=status.HTTP_400_BAD_REQUEST
+        )
+    if target_currency not in all_currencies:
+        return None, None, None, None, Response(
+            {'error': f'Currency {target_currency} not supported'},
+            status=status.HTTP_400_BAD_REQUEST
+        )
+
+    to_param = request.query_params.get('to')
+    from_param = request.query_params.get('from')
+    try:
+        date_to = datetime.strptime(to_param, '%Y-%m-%d').date() if to_param else timezone.now().date()
+        date_from = (
+            datetime.strptime(from_param, '%Y-%m-%d').date() if from_param
+            else date_to - timedelta(days=DEFAULT_HISTORY_RANGE_DAYS)
+        )
+    except ValueError:
+        return None, None, None, None, Response(
+            {'error': 'from/to must be in YYYY-MM-DD format'},
+            status=status.HTTP_400_BAD_REQUEST
+        )
+
+    if date_from > date_to:
+        return None, None, None, None, Response(
+            {'error': 'from must not be after to'},
+            status=status.HTTP_400_BAD_REQUEST
+        )
+    if (date_to - date_from).days > MAX_HISTORY_RANGE_DAYS:
+        return None, None, None, None, Response(
+            {'error': f'Range cannot exceed {MAX_HISTORY_RANGE_DAYS} days'},
+            status=status.HTTP_400_BAD_REQUEST
+        )
+
+    return base_currency, target_currency, date_from, date_to, None
 
 
 @api_view(['GET'])
@@ -71,49 +125,11 @@ def get_rate_history(request):
     """
     all_currencies = SUPPORTED_CURRENCIES + [BASE_CURRENCY]
 
-    base_currency = request.query_params.get('base', BASE_CURRENCY).upper()
-    target_currency = request.query_params.get('target', '').upper()
-
-    if not target_currency:
-        return Response(
-            {'error': 'target parameter is required'},
-            status=status.HTTP_400_BAD_REQUEST
-        )
-    if base_currency not in all_currencies:
-        return Response(
-            {'error': f'Currency {base_currency} not supported'},
-            status=status.HTTP_400_BAD_REQUEST
-        )
-    if target_currency not in all_currencies:
-        return Response(
-            {'error': f'Currency {target_currency} not supported'},
-            status=status.HTTP_400_BAD_REQUEST
-        )
-
-    to_param = request.query_params.get('to')
-    from_param = request.query_params.get('from')
-    try:
-        date_to = datetime.strptime(to_param, '%Y-%m-%d').date() if to_param else timezone.now().date()
-        date_from = (
-            datetime.strptime(from_param, '%Y-%m-%d').date() if from_param
-            else date_to - timedelta(days=DEFAULT_HISTORY_RANGE_DAYS)
-        )
-    except ValueError:
-        return Response(
-            {'error': 'from/to must be in YYYY-MM-DD format'},
-            status=status.HTTP_400_BAD_REQUEST
-        )
-
-    if date_from > date_to:
-        return Response(
-            {'error': 'from must not be after to'},
-            status=status.HTTP_400_BAD_REQUEST
-        )
-    if (date_to - date_from).days > MAX_HISTORY_RANGE_DAYS:
-        return Response(
-            {'error': f'Range cannot exceed {MAX_HISTORY_RANGE_DAYS} days'},
-            status=status.HTTP_400_BAD_REQUEST
-        )
+    base_currency, target_currency, date_from, date_to, error = _parse_currency_range_params(
+        request, all_currencies
+    )
+    if error:
+        return error
 
     series = compute_history_series(base_currency, target_currency, date_from, date_to)
 
@@ -124,6 +140,53 @@ def get_rate_history(request):
         'to_date': date_to,
         'count': len(series),
         'data': series,
+    })
+    return Response(serializer.data)
+
+
+@extend_schema(parameters=[
+    OpenApiParameter(
+        name='base', type=OpenApiTypes.STR, required=False,
+        description='Base currency the rate is quoted from. Defaults to USD.',
+    ),
+    OpenApiParameter(
+        name='target', type=OpenApiTypes.STR, required=True,
+        description='Target currency to quote the base against, e.g. IDR.',
+    ),
+    OpenApiParameter(
+        name='from', type=OpenApiTypes.STR, required=False,
+        description='Start date (YYYY-MM-DD), inclusive. Defaults to 30 days before `to`.',
+    ),
+    OpenApiParameter(
+        name='to', type=OpenApiTypes.STR, required=False,
+        description='End date (YYYY-MM-DD), inclusive. Defaults to today.',
+    ),
+])
+@api_view(['GET'])
+def get_rate_fluctuation(request):
+    """Start/end rate and absolute/percent change of a base->target rate
+    over a date range, built from daily RateSnapshot rows.
+
+    Shares its query parsing/validation with /rates/history/. A valid range
+    with no captured snapshots yet returns null start/end/change fields
+    rather than an error, matching that endpoint's empty-range handling.
+    """
+    all_currencies = SUPPORTED_CURRENCIES + [BASE_CURRENCY]
+
+    base_currency, target_currency, date_from, date_to, error = _parse_currency_range_params(
+        request, all_currencies
+    )
+    if error:
+        return error
+
+    fluctuation = compute_fluctuation(base_currency, target_currency, date_from, date_to)
+
+    serializer = RateFluctuationSerializer({
+        'base': base_currency,
+        'target': target_currency,
+        'from_date': date_from,
+        'to_date': date_to,
+        **fluctuation,
     })
     return Response(serializer.data)
 
