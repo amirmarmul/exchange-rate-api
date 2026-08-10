@@ -210,3 +210,51 @@ class APACCurrencyExpansionTests(TestCase):
         for currency in APAC_CURRENCIES:
             self.assertIn(currency, rates['rates'])
             self.assertGreater(rates['rates'][currency], 0)
+
+
+# A sample of widely-used currencies that were previously filtered out by
+# the old 15-entry allowlist, spanning several precision buckets.
+SAMPLE_EXPANDED_CURRENCIES = {'CHF', 'MXN', 'ZAR', 'SEK', 'TRY', 'RUB', 'VND', 'BRL', 'CAD'}
+
+# ISO 4217 currencies with no practical minor unit (T1.1 addition to
+# LOW_PRECISION_CURRENCIES), disjoint from JPY/IDR/KRW.
+ZERO_DECIMAL_CURRENCIES = {
+    'BIF', 'CLP', 'DJF', 'GNF', 'ISK', 'KMF', 'PYG', 'RWF', 'UGX', 'VND', 'VUV', 'XAF', 'XOF', 'XPF',
+}
+
+
+@LOCMEM_CACHE
+class CurrencyExpansionTests(TestCase):
+    """T1.1: SUPPORTED_CURRENCIES driven by the full upstream currency set,
+    not a 15-item allowlist."""
+
+    def setUp(self):
+        from django.core.cache import cache
+        cache.clear()
+        self.addCleanup(cache.clear)
+
+    def test_supported_currencies_exceeds_150(self):
+        self.assertGreater(len(SUPPORTED_CURRENCIES), 150)
+        self.assertEqual(len(SUPPORTED_CURRENCIES), len(FALLBACK_RATES))
+
+    def test_sample_expanded_currencies_have_fallback_values(self):
+        for currency in SAMPLE_EXPANDED_CURRENCIES:
+            self.assertIn(currency, FALLBACK_RATES)
+            self.assertIn(currency, SUPPORTED_CURRENCIES)
+            self.assertGreater(FALLBACK_RATES[currency], 0)
+
+    def test_zero_decimal_currencies_grouped_for_low_precision(self):
+        for currency in ZERO_DECIMAL_CURRENCIES:
+            self.assertIn(currency, LOW_PRECISION_CURRENCIES)
+            self.assertEqual(rate_precision(currency), 2)
+
+    def test_zero_decimal_currencies_disjoint_from_original_three(self):
+        self.assertFalse(ZERO_DECIMAL_CURRENCIES & {'JPY', 'IDR', 'KRW'})
+
+    def test_fallback_chain_includes_expanded_currencies_when_all_apis_down(self):
+        with patch('rates.services.requests.get') as mock_get:
+            mock_get.side_effect = Exception('all down')
+            rates = ExchangeRateService.get_rates()
+        for currency in SAMPLE_EXPANDED_CURRENCIES:
+            self.assertIn(currency, rates['rates'])
+            self.assertGreater(rates['rates'][currency], 0)
