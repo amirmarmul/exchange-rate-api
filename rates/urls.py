@@ -7,4 +7,5 @@ urlpatterns = [
     path('rates/<str:currency>/', views.get_single_rate, name='get-single-rate'),
     path('convert/', views.convert_currency, name='convert-currency'),
     path('health/', views.health_check, name='health-check'),
+    path('internal/capture-snapshot/', views.capture_snapshot_cron, name='capture-snapshot-cron'),
 ]

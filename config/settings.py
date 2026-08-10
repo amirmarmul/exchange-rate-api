@@ -37,6 +37,12 @@ DEBUG = os.environ.get('DEBUG', 'False') == 'True'
 
 ALLOWED_HOSTS = os.environ.get('ALLOWED_HOSTS', 'localhost,127.0.0.1').split(',')
 
+# Shared secret for the /api/v1/internal/capture-snapshot/ endpoint (Vercel
+# Cron has no scheduler that can run a management command, only hit a URL —
+# see rates/views.py:capture_snapshot_cron). Empty by default so the
+# endpoint always 401s until this is explicitly set in the environment.
+CRON_SECRET = os.environ.get('CRON_SECRET', '')
+
 
 # Application definition
 

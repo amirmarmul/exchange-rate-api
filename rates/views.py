@@ -1,8 +1,11 @@
+import hmac
 from datetime import datetime, timedelta
 
 from rest_framework import status
-from rest_framework.decorators import api_view
+from rest_framework.decorators import api_view, authentication_classes, permission_classes, throttle_classes
+from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
+from django.conf import settings
 from django.core.cache import cache
 from django.utils import timezone
 from drf_spectacular.utils import extend_schema, OpenApiParameter
@@ -10,7 +13,7 @@ from drf_spectacular.types import OpenApiTypes
 
 from .services import (
     ExchangeRateService, SUPPORTED_CURRENCIES, BASE_CURRENCY, RATES_ENDPOINT_BASE,
-    compute_cross_rates, compute_history_series,
+    compute_cross_rates, compute_history_series, capture_todays_snapshots,
 )
 from .serializers import (
     ExchangeRateSerializer, SingleRateSerializer, ConversionSerializer, HealthSerializer,
@@ -292,3 +295,27 @@ def health_check(request):
     serializer = HealthSerializer(data)
     status_code = status.HTTP_503_SERVICE_UNAVAILABLE if degraded else status.HTTP_200_OK
     return Response(serializer.data, status=status_code)
+
+
+@extend_schema(exclude=True)
+@api_view(['GET', 'POST'])
+@authentication_classes([])
+@permission_classes([AllowAny])
+@throttle_classes([])
+def capture_snapshot_cron(request):
+    """Internal trigger for capture_todays_snapshots, meant for Vercel Cron.
+
+    Vercel has no background worker that can run a management command on a
+    schedule, only a scheduler that hits a URL — this is that URL. It's not
+    part of the public tiered API (no X-API-Key, no Swagger listing), so it
+    intentionally skips the default DRF auth/permission/throttle stack in
+    favor of a single shared-secret check.
+    """
+    auth_header = request.META.get('HTTP_AUTHORIZATION', '')
+    # compare_digest (not ==) so a wrong guess can't be timed to learn how
+    # many leading characters of CRON_SECRET it got right.
+    if not settings.CRON_SECRET or not hmac.compare_digest(auth_header, f'Bearer {settings.CRON_SECRET}'):
+        return Response({'error': 'unauthorized'}, status=status.HTTP_401_UNAUTHORIZED)
+
+    result = capture_todays_snapshots()
+    return Response(result)
