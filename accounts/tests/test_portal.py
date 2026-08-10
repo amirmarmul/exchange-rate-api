@@ -7,6 +7,7 @@ from unittest.mock import patch
 
 from django.contrib.auth.models import User
 from django.core import mail, signing
+from django.core.cache import cache
 from django.test import TestCase, override_settings
 from django.utils import timezone
 
@@ -36,6 +37,69 @@ class LandingAndLlmsTxtTests(TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response['Content-Type'], 'text/plain; charset=utf-8')
         self.assertIn(b'/api/v1/', response.content)
+
+
+@LOCMEM_CACHE
+class StatusPageTests(TestCase):
+    """rates.models.HealthCheckLog / rates.services.check_service_health
+    back this page — imported lazily here since these tests exercise the
+    portal route, not the rates app directly."""
+
+    def tearDown(self):
+        # LocMemCache's default location is shared process-wide, not
+        # per-TestCase — without this, an earlier test's cached rates leak
+        # into the next one's check_service_health() call (same gotcha
+        # rates/tests/test_views.py::HealthCheckViewTests works around).
+        cache.clear()
+
+    def test_loads_with_no_history_yet(self):
+        response = self.client.get('/status/')
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, 'No recorded checks yet')
+        self.assertContains(response, 'No history recorded yet')
+
+    def test_shows_operational_when_live_source(self):
+        from rates.services import ExchangeRateService
+        FIXED_RATES = {
+            'base': 'USD', 'timestamp': '2026-08-10T00:00:00Z',
+            'rates': {'EUR': 0.9}, 'source': 'exchangerate-api.com',
+            'expires_at': '2026-08-10T01:00:00Z',
+        }
+        with patch.object(ExchangeRateService, 'get_rates', return_value=FIXED_RATES):
+            response = self.client.get('/status/')
+        self.assertContains(response, 'Operational')
+
+    def test_shows_degraded_when_fallback_source(self):
+        from rates.services import ExchangeRateService
+        DEGRADED_RATES = {
+            'base': 'USD', 'timestamp': '2026-08-10T00:00:00Z',
+            'rates': {'EUR': 0.9}, 'source': 'fallback',
+            'expires_at': '2026-08-10T01:00:00Z',
+        }
+        with patch.object(ExchangeRateService, 'get_rates', return_value=DEGRADED_RATES):
+            response = self.client.get('/status/')
+        self.assertContains(response, 'Degraded')
+
+    def test_uptime_percentage_reflects_recorded_history(self):
+        from rates.models import HealthCheckLog
+        HealthCheckLog.objects.create(status='ok', cache_healthy=True, source='exchangerate-api.com')
+        HealthCheckLog.objects.create(status='ok', cache_healthy=True, source='exchangerate-api.com')
+        HealthCheckLog.objects.create(status='degraded', cache_healthy=False, source='fallback')
+
+        response = self.client.get('/status/')
+        self.assertContains(response, '66.67%')
+
+    def test_history_outside_window_is_excluded(self):
+        from rates.models import HealthCheckLog
+        stale = HealthCheckLog.objects.create(status='ok', cache_healthy=True, source='exchangerate-api.com')
+        HealthCheckLog.objects.filter(pk=stale.pk).update(checked_at=timezone.now() - timedelta(days=45))
+
+        response = self.client.get('/status/')
+        self.assertContains(response, 'No recorded checks yet')
+
+    def test_linked_from_landing_and_nav(self):
+        response = self.client.get('/')
+        self.assertContains(response, 'href="/status/"')
 
 
 @LOCMEM_CACHE

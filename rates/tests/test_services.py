@@ -3,6 +3,7 @@ from unittest.mock import patch, Mock
 
 from django.test import TestCase, override_settings
 
+from rates.models import HealthCheckLog
 from rates.services import (
     ExchangeRateService,
     FALLBACK_RATES,
@@ -11,6 +12,8 @@ from rates.services import (
     LOW_PRECISION_CURRENCIES,
     rate_precision,
     compute_cross_rates,
+    check_service_health,
+    capture_health_check,
 )
 
 APAC_CURRENCIES = {'AUD', 'NZD', 'HKD', 'CNY', 'INR', 'KRW', 'MYR', 'THB', 'PHP'}
@@ -258,3 +261,36 @@ class CurrencyExpansionTests(TestCase):
         for currency in SAMPLE_EXPANDED_CURRENCIES:
             self.assertIn(currency, rates['rates'])
             self.assertGreater(rates['rates'][currency], 0)
+
+
+@LOCMEM_CACHE
+class HealthCheckServiceTests(TestCase):
+    """check_service_health/capture_health_check back both the live
+    /health/ endpoint and the /status/ page's recorded history — see
+    rates/views.py::health_check and views.py::capture_health_cron."""
+
+    FIXED_RATES = {
+        'base': BASE_CURRENCY, 'timestamp': '2026-08-10T00:00:00Z',
+        'rates': {'EUR': 0.9}, 'source': 'exchangerate-api.com',
+        'expires_at': '2026-08-10T01:00:00Z',
+    }
+
+    def test_ok_when_source_is_live(self):
+        with patch.object(ExchangeRateService, 'get_rates', return_value=self.FIXED_RATES):
+            result = check_service_health()
+        self.assertEqual(result['status'], 'ok')
+        self.assertTrue(result['cache_healthy'])
+        self.assertEqual(result['source'], 'exchangerate-api.com')
+
+    def test_degraded_when_source_is_fallback(self):
+        degraded = {**self.FIXED_RATES, 'source': 'fallback'}
+        with patch.object(ExchangeRateService, 'get_rates', return_value=degraded):
+            result = check_service_health()
+        self.assertEqual(result['status'], 'degraded')
+
+    def test_capture_health_check_persists_a_log_row(self):
+        with patch.object(ExchangeRateService, 'get_rates', return_value=self.FIXED_RATES):
+            log = capture_health_check()
+        self.assertEqual(HealthCheckLog.objects.count(), 1)
+        self.assertEqual(log.status, 'ok')
+        self.assertEqual(log.source, 'exchangerate-api.com')

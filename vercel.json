@@ -9,6 +9,10 @@
     {
       "path": "/api/v1/internal/capture-snapshot/",
       "schedule": "0 0 * * *"
+    },
+    {
+      "path": "/api/v1/internal/capture-health/",
+      "schedule": "30 0 * * *"
     }
   ]
 }

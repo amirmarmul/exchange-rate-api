@@ -1,0 +1,42 @@
+{% extends "accounts/base.html" %}
+{% block title %}Status — Exchange Rate API{% endblock %}
+{% block content %}
+<h1>Status</h1>
+
+<p>
+  Current status:
+  {% if current.status == 'ok' %}
+    <strong class="success">Operational</strong>
+  {% else %}
+    <strong class="error">Degraded</strong>
+  {% endif %}
+  <span style="color:var(--muted);">— checked just now, source: {{ current.source|default:"unknown" }}</span>
+</p>
+
+<h2>{{ history_days }}-day uptime</h2>
+{% if uptime_pct is not None %}
+  <p style="font-size:1.5rem;font-weight:600;">{{ uptime_pct }}%</p>
+{% else %}
+  <p style="color:var(--muted);">No recorded checks yet in the last {{ history_days }} days.</p>
+{% endif %}
+<p style="color:var(--muted);font-size:0.9em;">
+  Sampled once a day (not continuous monitoring) — an honest daily snapshot beats an
+  unverifiable "99.99%" badge. Each row below is a check that actually ran.
+</p>
+
+<h2>Recent checks</h2>
+{% if checks %}
+<table>
+  <tr><th>Checked at (UTC)</th><th>Status</th><th>Source</th></tr>
+  {% for check in checks %}
+  <tr>
+    <td>{{ check.checked_at|date:"Y-m-d H:i" }}</td>
+    <td>{% if check.status == 'ok' %}<span class="success">ok</span>{% else %}<span class="error">degraded</span>{% endif %}</td>
+    <td>{{ check.source|default:"—" }}</td>
+  </tr>
+  {% endfor %}
+</table>
+{% else %}
+<p style="color:var(--muted);">No history recorded yet.</p>
+{% endif %}
+{% endblock %}

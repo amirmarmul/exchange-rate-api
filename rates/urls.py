@@ -10,4 +10,5 @@ urlpatterns = [
     path('convert/batch/', views.convert_batch, name='convert-batch'),
     path('health/', views.health_check, name='health-check'),
     path('internal/capture-snapshot/', views.capture_snapshot_cron, name='capture-snapshot-cron'),
+    path('internal/capture-health/', views.capture_health_cron, name='capture-health-cron'),
 ]

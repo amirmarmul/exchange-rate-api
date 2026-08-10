@@ -5,7 +5,7 @@ from django.utils import timezone
 from datetime import datetime, timedelta
 import logging
 
-from .models import RateSnapshot
+from .models import RateSnapshot, HealthCheckLog
 
 logger = logging.getLogger(__name__)
 
@@ -345,6 +345,62 @@ def capture_todays_snapshots():
         updated += not was_created
 
     return {'captured_date': today, 'created': created, 'updated': updated, 'source': rates['source']}
+
+
+def check_service_health():
+    """Run the live health check /health/ exposes: is the cache reachable,
+    and is the currently cached/fetched rate set from a live source or the
+    hardcoded fallback.
+
+    Extracted from the view so the same check backs both the on-demand
+    /health/ endpoint and capture_health_check's recorded history below —
+    one implementation, two consumers, no drift between what /health/
+    reports live and what the /status/ page's log says happened.
+    """
+    cache_healthy = True
+    last_update = None
+    source = None
+
+    try:
+        rates = cache.get(ExchangeRateService.CACHE_KEY)
+        if rates:
+            last_update = rates.get('timestamp')
+            source = rates.get('source')
+        else:
+            rates = ExchangeRateService.get_rates()
+            last_update = rates.get('timestamp')
+            source = rates.get('source')
+    except Exception:
+        cache_healthy = False
+
+    # _fetch_rates() swallows API errors and returns hardcoded fallback data
+    # rather than raising, so a live-data outage never hits the except above
+    # — source == 'fallback' is what actually signals degraded service.
+    degraded = (not cache_healthy) or (source == 'fallback')
+
+    return {
+        'status': 'degraded' if degraded else 'ok',
+        'cache_healthy': cache_healthy,
+        'source': source,
+        'last_update': last_update,
+    }
+
+
+def capture_health_check():
+    """Persist the current health check result as a HealthCheckLog row.
+
+    Triggered by Vercel Cron (see /internal/capture-health/, same
+    CRON_SECRET-protected pattern as capture_todays_snapshots) once a day —
+    Vercel Hobby caps cron frequency at once/day, so the public /status/
+    page is upfront about daily sampling rather than implying continuous
+    monitoring it can't actually provide for free.
+    """
+    result = check_service_health()
+    return HealthCheckLog.objects.create(
+        status=result['status'],
+        cache_healthy=result['cache_healthy'],
+        source=result['source'],
+    )
 
 
 class ExchangeRateService:
