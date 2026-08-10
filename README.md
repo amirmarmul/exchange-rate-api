@@ -220,6 +220,50 @@ needed) via [drf-spectacular](https://drf-spectacular.readthedocs.io/):
 Swagger UI/Redoc assets are bundled via `drf-spectacular-sidecar` + whitenoise
 (no external CDN dependency).
 
+## MCP Server
+
+[`mcp_server/`](mcp_server/) exposes the API as tools for MCP-compatible
+LLM clients (Claude Desktop, Claude Code, etc.) — `get_rates`, `convert`,
+`get_history`, `get_fluctuation`. It's a standalone stdio-transport server
+your MCP client spawns locally; it proxies each tool call to the deployed
+REST API over HTTP, not part of the Vercel deployment, with its own
+`mcp_server/requirements.txt`.
+
+**Install:**
+
+```bash
+pip install -r mcp_server/requirements.txt
+```
+
+**Configure your MCP client** (e.g. Claude Desktop's `claude_desktop_config.json`,
+or Claude Code's `.mcp.json`):
+
+```json
+{
+  "mcpServers": {
+    "exchange-rate-api": {
+      "command": "python",
+      "args": ["/absolute/path/to/exchange-rate-api/mcp_server/server.py"],
+      "env": {
+        "EXCHANGE_RATE_API_KEY": "your-api-key-here"
+      }
+    }
+  }
+}
+```
+
+`EXCHANGE_RATE_API_KEY` is optional — omit it to fall back to the guest
+rate limit (10/hour) instead of Starter (100/hour). `EXCHANGE_RATE_API_BASE_URL`
+is also optional, defaulting to the production deployment; set it to
+`http://localhost:8000` to point the server at a local dev instance instead.
+
+Run its tests (separately from `manage.py test` — see
+[`.github/workflows/test.yml`](.github/workflows/test.yml)):
+
+```bash
+python -m pytest mcp_server/tests/
+```
+
 ## Supported Currencies
 
 15 currencies, USD as the canonical base:

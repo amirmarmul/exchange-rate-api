@@ -40,4 +40,31 @@ jobs:
           SECRET_KEY: ci-test-secret-key-not-for-production
           DEBUG: "False"
           ALLOWED_HOSTS: localhost,127.0.0.1
-        run: python manage.py test
+        # Explicit app labels, not a bare `manage.py test` — Django's
+        # DiscoverRunner otherwise walks the whole project tree for
+        # test*.py regardless of INSTALLED_APPS, which now also matches
+        # mcp_server/tests/ (pytest-based, no Django/DRF involved at all,
+        # and not installed in this job's requirements.txt).
+        run: python manage.py test accounts rates
+
+  mcp-server-test:
+    runs-on: ubuntu-latest
+    # Standalone from the Django app (see mcp_server/server.py's module
+    # docstring) — its own deps, no Redis/Postgres needed, so it's its own
+    # job rather than a step tacked onto the Django one.
+    container: python:3.11-slim
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Cache pip dependencies
+        uses: actions/cache@v4
+        with:
+          path: /root/.cache/pip
+          key: ${{ runner.os }}-pip-${{ hashFiles('mcp_server/requirements.txt') }}
+
+      - name: Install dependencies
+        run: pip install --no-cache-dir -r mcp_server/requirements.txt
+
+      - name: Run test suite
+        run: python -m pytest mcp_server/tests/
