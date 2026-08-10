@@ -51,6 +51,10 @@ def status_page(request):
     })
 
 
+def mcp_page(request):
+    return render(request, 'accounts/mcp.html')
+
+
 def llms_txt(request):
     # An explicit content_type overrides Django's default charset-append
     # behavior, so the em dashes in the template were served with no

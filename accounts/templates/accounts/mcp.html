@@ -1,0 +1,145 @@
+{% extends "accounts/base.html" %}
+{% block title %}MCP Server — Exchange Rate API{% endblock %}
+{% block content %}
+<style>
+  .code-block { position: relative; }
+  .copy-btn {
+    position: absolute; top: 0.6rem; right: 0.6rem;
+    padding: 0.3rem 0.7rem; font-size: 0.8rem;
+    background: rgba(255,255,255,0.1); color: #e4e4e7;
+    border: 1px solid rgba(255,255,255,0.2);
+  }
+  .copy-btn:hover { background: rgba(255,255,255,0.2); }
+  .copy-btn.copied { background: var(--accent); color: white; border-color: var(--accent); }
+</style>
+
+<h1>MCP Server</h1>
+<p>
+  A third way to use this API, alongside a human in a browser and an agent making
+  plain HTTP calls: an <a href="https://modelcontextprotocol.io/">MCP</a> server that
+  gives tool-calling agents (Claude Desktop, Claude Code, and other MCP clients)
+  native tools instead of raw endpoints — <code>get_rates</code>, <code>convert</code>,
+  <code>get_history</code>, <code>get_fluctuation</code>.
+</p>
+<p>
+  It's a small local process your MCP client spawns
+  (<code>mcp_server/server.py</code> in the
+  <a href="https://github.com/amirmarmul/exchange-rate-api">repo</a>), not a hosted
+  service — it proxies each tool call to this same live API over HTTP.
+</p>
+
+<h2>1. Install</h2>
+<pre><code>git clone https://github.com/amirmarmul/exchange-rate-api.git
+pip install -r exchange-rate-api/mcp_server/requirements.txt</code></pre>
+
+<h2>2. Configure your MCP client</h2>
+<p>
+  Add this to your client's config (e.g. Claude Desktop's
+  <code>claude_desktop_config.json</code>, or Claude Code's <code>.mcp.json</code>) —
+  replace the <code>args</code> path with wherever you cloned the repo:
+</p>
+<div class="code-block">
+  <button class="copy-btn" type="button" onclick="copyBlock(this, 'mcp-config-code')">Copy</button>
+  <pre id="mcp-config-code"><code>{
+  "mcpServers": {
+    "exchange-rate-api": {
+      "command": "python",
+      "args": ["/absolute/path/to/exchange-rate-api/mcp_server/server.py"],
+      "env": {
+        "EXCHANGE_RATE_API_KEY": "your-api-key-here"
+      }
+    }
+  }
+}</code></pre>
+</div>
+<p style="color:var(--muted);font-size:0.9em;">
+  Defaults to this deployment (<code>{{ request.scheme }}://{{ request.get_host }}</code>).
+  Point it elsewhere — a local dev server, for example — with an
+  <code>EXCHANGE_RATE_API_BASE_URL</code> env var alongside
+  <code>EXCHANGE_RATE_API_KEY</code> above.
+</p>
+
+<h2>3. Get an API key (optional)</h2>
+<p>
+  <code>EXCHANGE_RATE_API_KEY</code> is optional — omit it and tool calls use the
+  guest rate limit (10/hour). An agent session can burn through that fast across a
+  few tool calls, so for real use,
+  <a href="{% url 'portal-register' %}">register</a> for a free key (Starter tier,
+  100/hour, returned immediately) and set it in the config above.
+</p>
+
+<h2 id="tools">Tools</h2>
+<table>
+  <tr><th>Tool</th><th>Parameters</th><th>What it does</th></tr>
+  <tr>
+    <td><code>get_rates</code></td>
+    <td><code>base</code> (optional)</td>
+    <td>All supported rates, quoted against <code>base</code> (defaults to IDR)</td>
+  </tr>
+  <tr>
+    <td><code>convert</code></td>
+    <td><code>from_currency</code>, <code>to_currency</code>, <code>amount</code> (optional, default 1.0)</td>
+    <td>Convert an amount between two currencies</td>
+  </tr>
+  <tr>
+    <td><code>get_history</code></td>
+    <td><code>target</code>, <code>base</code> (default USD), <code>date_from</code>/<code>date_to</code> (optional, default last 30 days)</td>
+    <td>Daily base→target rate history</td>
+  </tr>
+  <tr>
+    <td><code>get_fluctuation</code></td>
+    <td><code>target</code>, <code>base</code> (default USD), <code>date_from</code>/<code>date_to</code> (optional, default last 30 days)</td>
+    <td>Start/end rate and absolute/percent change over a date range</td>
+  </tr>
+</table>
+
+<h2>Troubleshooting</h2>
+<ul>
+  <li>
+    <strong>Tool errors with "429 ... throttled"</strong> — you've hit the guest rate
+    limit. <a href="{% url 'portal-register' %}">Register</a> for a key and set
+    <code>EXCHANGE_RATE_API_KEY</code> (step 3 above).
+  </li>
+  <li>
+    <strong>Tools don't show up in your client</strong> — most MCP clients only read
+    config on startup; restart it after editing the config file. Double-check the
+    <code>args</code> path is absolute and actually points at
+    <code>mcp_server/server.py</code> on disk.
+  </li>
+  <li>
+    <strong>Testing against a local dev server instead of production</strong> — set
+    <code>EXCHANGE_RATE_API_BASE_URL</code> to <code>http://localhost:8000</code>
+    (or wherever <code>docker-compose up</code> is running) alongside
+    <code>EXCHANGE_RATE_API_KEY</code> in the config's <code>env</code>.
+  </li>
+  <li>
+    <strong>Currency-not-supported / validation errors</strong> — the tool surfaces
+    the same error message the REST API itself would return (e.g. "Currency XXX not
+    supported"); see <a href="{% url 'mcp-page' %}#tools">Tools</a> above for
+    accepted parameters, or the full <a href="/swagger/">Swagger docs</a> for the
+    underlying endpoints.
+  </li>
+</ul>
+
+<h2>Other ways to use this API</h2>
+<p>
+  Prefer plain HTTP? See the <a href="{% url 'landing' %}">Quickstart</a> on the
+  homepage, or the machine-readable <a href="{% url 'llms-txt' %}">llms.txt</a> if
+  your agent talks HTTP directly instead of MCP.
+</p>
+
+<script>
+  function copyBlock(button, elementId) {
+    const text = document.getElementById(elementId).innerText;
+    navigator.clipboard.writeText(text).then(function () {
+      const original = button.textContent;
+      button.textContent = 'Copied!';
+      button.classList.add('copied');
+      setTimeout(function () {
+        button.textContent = original;
+        button.classList.remove('copied');
+      }, 1500);
+    });
+  }
+</script>
+{% endblock %}
