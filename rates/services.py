@@ -1,6 +1,7 @@
 import math
 import requests
 from django.core.cache import cache
+from django.utils import timezone
 from datetime import datetime, timedelta
 import logging
 
@@ -125,6 +126,35 @@ def compute_history_series(base_currency, target_currency, date_from, date_to):
         value = target_rate / base_rate
         series.append({'date': day, 'rate': round(value, rate_precision(target_currency, value))})
     return series
+
+
+def capture_todays_snapshots():
+    """Persist today's rates as one RateSnapshot row per currency.
+
+    Idempotent (update_or_create on the currency+date unique key), so it's
+    safe to trigger more than once a day. Shared by the CLI
+    `capture_rate_snapshot` management command and the
+    `/internal/capture-snapshot/` endpoint (Vercel Cron has no scheduler
+    that can run a management command directly, only hit a URL) — one
+    implementation, two triggers.
+    """
+    rates = ExchangeRateService.get_rates()
+    today = timezone.now().date()
+
+    created, updated = 0, 0
+    for currency in SUPPORTED_CURRENCIES:
+        usd_rate = rates['rates'].get(currency)
+        if usd_rate is None:
+            continue
+        _, was_created = RateSnapshot.objects.update_or_create(
+            currency=currency,
+            captured_date=today,
+            defaults={'usd_rate': usd_rate, 'source': rates['source']},
+        )
+        created += was_created
+        updated += not was_created
+
+    return {'captured_date': today, 'created': created, 'updated': updated, 'source': rates['source']}
 
 
 class ExchangeRateService:
