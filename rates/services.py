@@ -1,5 +1,6 @@
 import math
 import requests
+from django.conf import settings
 from django.core.cache import cache
 from django.utils import timezone
 from datetime import datetime, timedelta
@@ -406,6 +407,7 @@ def capture_health_check():
 class ExchangeRateService:
     """Service to fetch and cache exchange rates from multiple sources."""
 
+    OPENEXCHANGERATES_API = 'https://openexchangerates.org/api/latest.json'
     PRIMARY_API = 'https://api.exchangerate-api.com/v4/latest/USD'
     FALLBACK_API = 'https://open.er-api.com/v6/latest/USD'
     CACHE_KEY = 'exchange_rates'
@@ -429,6 +431,25 @@ class ExchangeRateService:
     @staticmethod
     def _fetch_rates():
         """Fetch rates from primary or fallback source."""
+        # Try OpenExchangeRates first when an App ID is configured. Its free
+        # plan is USD-base only (matches BASE_CURRENCY) and refreshes hourly,
+        # which fits the 1-hour cache — at most ~744 requests/month, under the
+        # 1000/month free quota. Returns the same USD-keyed 'rates' shape as
+        # the other sources, so _format_rates handles it unchanged.
+        app_id = getattr(settings, 'OPENEXCHANGERATES_APP_ID', '')
+        if app_id:
+            try:
+                response = requests.get(
+                    ExchangeRateService.OPENEXCHANGERATES_API,
+                    params={'app_id': app_id},
+                    timeout=5,
+                )
+                response.raise_for_status()
+                data = response.json()
+                return ExchangeRateService._format_rates(data, 'openexchangerates.org')
+            except Exception as e:
+                logger.warning(f"OpenExchangeRates API failed: {str(e)}")
+
         # Try primary API
         try:
             response = requests.get(ExchangeRateService.PRIMARY_API, timeout=5)
