@@ -128,6 +128,37 @@ def compute_history_series(base_currency, target_currency, date_from, date_to):
     return series
 
 
+def compute_fluctuation(base_currency, target_currency, date_from, date_to):
+    """Start/end rate + absolute/percent change for base_currency->target_currency
+    over [date_from, date_to].
+
+    Reuses compute_history_series for the underlying day-by-day series (same
+    skip-missing-days behavior), then takes its first/last points as
+    'start'/'end' — not date_from/date_to themselves, since either edge of
+    the range can fall on a day without a captured snapshot. An empty series
+    (no snapshots in range) returns all-null fields rather than an error,
+    matching /rates/history/'s empty-range handling.
+    """
+    series = compute_history_series(base_currency, target_currency, date_from, date_to)
+    if not series:
+        return {
+            'start_date': None, 'end_date': None,
+            'start_rate': None, 'end_rate': None,
+            'change': None, 'change_pct': None,
+        }
+
+    start_point, end_point = series[0], series[-1]
+    start_rate, end_rate = start_point['rate'], end_point['rate']
+    change = round(end_rate - start_rate, rate_precision(target_currency, end_rate - start_rate))
+    change_pct = round((change / start_rate) * 100, 2) if start_rate else None
+
+    return {
+        'start_date': start_point['date'], 'end_date': end_point['date'],
+        'start_rate': start_rate, 'end_rate': end_rate,
+        'change': change, 'change_pct': change_pct,
+    }
+
+
 def capture_todays_snapshots():
     """Persist today's rates as one RateSnapshot row per currency.
 

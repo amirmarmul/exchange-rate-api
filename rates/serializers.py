@@ -51,3 +51,17 @@ class RateHistorySerializer(serializers.Serializer):
     to_date = serializers.DateField()
     count = serializers.IntegerField()
     data = RateHistoryPointSerializer(many=True)
+
+
+class RateFluctuationSerializer(serializers.Serializer):
+    """Serializer for a base->target rate fluctuation over a date range."""
+    base = serializers.CharField()
+    target = serializers.CharField()
+    from_date = serializers.DateField()
+    to_date = serializers.DateField()
+    start_date = serializers.DateField(allow_null=True)
+    end_date = serializers.DateField(allow_null=True)
+    start_rate = serializers.FloatField(allow_null=True)
+    end_rate = serializers.FloatField(allow_null=True)
+    change = serializers.FloatField(allow_null=True)
+    change_pct = serializers.FloatField(allow_null=True)
