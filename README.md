@@ -16,7 +16,7 @@ curl https://exchange-rate-api-amir-marmuls-projects-ecacadbf.vercel.app/api/v1/
 
 ## Features
 
-✅ **Live Exchange Rates** — 15 currencies (USD base + EUR, GBP, JPY, SGD, IDR, AUD, NZD, HKD, CNY, INR, KRW, MYR, THB, PHP)  
+✅ **Live Exchange Rates** — 166 currencies (USD + 165 more, the full upstream set — see [Supported Currencies](#supported-currencies))  
 ✅ **Tiered access** — guest 10 req/hr (no key) · Starter 100 req/hr (with `X-API-Key`)  
 ✅ **Self-serve accounts** — email registration + verification + magic-link portal  
 ✅ **Historical / time-series rates** — daily snapshots via `/rates/history/`  
@@ -266,13 +266,20 @@ python -m pytest mcp_server/tests/
 
 ## Supported Currencies
 
-15 currencies, USD as the canonical base:
+166 currencies — USD plus the other 165 our upstream source returns (the full
+set it publishes for free; we don't filter it down). Get the live, definitive
+list at any time from `GET /api/v1/rates/` (every key in the response, plus
+`USD` itself) or `GET /api/v1/health/`'s `supported_currencies` field — this
+README won't drift out of date if the upstream set changes.
 
-- **EUR** Euro · **GBP** British Pound · **JPY** Japanese Yen · **SGD** Singapore Dollar · **IDR** Indonesian Rupiah
-- **AUD** Australian Dollar · **NZD** New Zealand Dollar · **HKD** Hong Kong Dollar · **CNY** Chinese Yuan · **INR** Indian Rupee
-- **KRW** South Korean Won · **MYR** Malaysian Ringgit · **THB** Thai Baht · **PHP** Philippine Peso · **USD** US Dollar
+Any supported currency can be used as the base (e.g. `/rates/EUR/`), and any
+two can be converted directly via `/convert/` — no hub-and-spoke restriction
+to USD.
 
-Any supported currency can be used as the base (e.g. `/rates/EUR/`).
+Rates are rounded per FX convention: most pairs to 4 decimal places, but ~19
+low-value-per-unit currencies (JPY, IDR, KRW, and the standard ISO 4217
+zero-decimal set — CLP, VND, XAF, XOF, etc.) round to 2 instead, since extra
+decimals there are noise, not precision.
 
 ## Authentication & Rate Limiting
 
@@ -289,12 +296,29 @@ tier's limit returns `429 Too Many Requests`.
 
 ## Caching Strategy
 
-- **TTL:** 1 hour (rates refresh automatically)
+- **TTL:** 1 hour (rates refresh automatically; `GET /health/` reports which
+  source served the current cache)
 - **Fallback:** Hardcoded rates if primary/backup APIs fail
-- **Sources:**
-  1. **Primary:** exchangerate-api.com (free tier)
-  2. **Fallback:** open.er-api.com
-  3. **Hardcoded:** Built-in fallback rates
+- **Sources, named honestly:**
+  1. **Primary:** [exchangerate-api.com](https://www.exchangerate-api.com/) (free tier) — updates ~daily upstream
+  2. **Fallback:** [open.er-api.com](https://open.er-api.com/) (ECB-derived) — also ~daily
+  3. **Hardcoded:** built-in fallback rates, a point-in-time snapshot, used only if both live sources are unreachable
+
+Upstream refresh cadence is ~daily either way — our 1-hour cache TTL is about
+serving fast and cheap, not about beating upstream's own freshness. We don't
+promise sub-daily rate movement; `/status/` shows real recorded uptime rather
+than a marketing number.
+
+## Free-Tier Terms
+
+Plainly, so there's nothing to find out the hard way:
+
+- **Commercial use is allowed.** No paid plan required to use this in a product.
+- **No attribution required.** Credit us if you want to, not because you have to.
+- **No base-currency lock.** Every endpoint accepts any supported currency as
+  the base — we don't restrict free users to USD-only like most competitors do.
+
+The only limits are the [rate-limit tiers](#authentication--rate-limiting) above.
 
 ## Error Handling
 

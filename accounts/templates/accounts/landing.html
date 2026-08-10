@@ -49,15 +49,21 @@
 
 <h1>Exchange Rate API</h1>
 <p>
-  Live currency exchange rates, conversion, and health monitoring for
-  USD, EUR, GBP, JPY, SGD, IDR, AUD, NZD, HKD, CNY, INR, KRW, MYR, THB, and PHP.
-  No signup required to start —
+  Live currency exchange rates, conversion, and health monitoring for 166
+  currencies — the full set our upstream source publishes, not a cut-down
+  allowlist. No signup required to start —
   <a href="{% url 'portal-register' %}">register</a> for a higher rate limit
   when you need it.
 </p>
 
 <h2>Quickstart</h2>
-<p>Works the same whether you're a person in a terminal or an agent making HTTP calls:</p>
+<p>
+  The REST API below works the same whether you're a person in a terminal or
+  an agent making HTTP calls. If your agent speaks MCP instead (Claude
+  Desktop, Claude Code), skip straight to the
+  <a href="https://github.com/amirmarmul/exchange-rate-api/tree/master/mcp_server">MCP server</a>
+  in the reference list — same data, no HTTP client code required.
+</p>
 <div class="code-block">
   <button class="copy-btn" type="button" onclick="copyQuickstart(this)">Copy</button>
   <pre id="quickstart-code"><code># Get all rates (base IDR)
@@ -77,16 +83,20 @@ curl {{ request.scheme }}://{{ request.get_host }}/api/v1/rates/ -H "X-API-Key: 
 
 <div class="bento">
   <div class="card highlight">
-    <h3>15 currencies</h3>
-    <p>USD, EUR, GBP, JPY, SGD, IDR, AUD, NZD, HKD, CNY, INR, KRW, MYR, THB, PHP — live rates, updated hourly.</p>
+    <h3>166 currencies</h3>
+    <p>USD plus the full upstream set (<a href="/api/v1/rates/">see the live list</a>) — cache refreshes hourly, upstream data moves ~daily.</p>
   </div>
   <div class="card">
     <h3>Any pair conversion</h3>
-    <p>Convert between any two supported currencies, not just from USD.</p>
+    <p>Convert between any two supported currencies, not just from USD. No base-currency lock, no attribution required.</p>
   </div>
   <div class="card">
     <h3>AI-native self-serve</h3>
     <p>Register with just an email — get an API key back immediately.</p>
+  </div>
+  <div class="card">
+    <h3>REST for anyone, MCP for agents</h3>
+    <p>Same data two ways: plain HTTP/JSON for humans and scripts, or a dedicated MCP server for MCP-native LLM clients.</p>
   </div>
   <div class="card">
     <h3>Live health monitoring</h3>
@@ -94,7 +104,7 @@ curl {{ request.scheme }}://{{ request.get_host }}/api/v1/rates/ -H "X-API-Key: 
   </div>
   <div class="card">
     <h3>Guest or Starter tier</h3>
-    <p>10 requests/hour with no signup, 100/hour with a free API key.</p>
+    <p>10 requests/hour with no signup, 100/hour with a free API key — commercial use allowed on both.</p>
   </div>
 </div>
 
