@@ -1,15 +1,21 @@
 # Exchange Rate API
 
-Live currency exchange rates, conversion, and health monitoring for USD, EUR, GBP, JPY, SGD, IDR, AUD, NZD, HKD, CNY, INR, KRW, MYR, THB, PHP.
+Live currency exchange rates, conversion, and health monitoring for 166
+currencies — USD plus the full set our upstream source publishes (not a
+cut-down allowlist). Get the definitive live list from GET /rates/ or
+GET /health/'s supported_currencies field; this file won't enumerate all 166
+since it would drift out of date.
 
 ## Endpoints (base: {{ request.scheme }}://{{ request.get_host }}/api/v1/)
 
-- GET /rates/ — all rates, base IDR
+- GET /rates/ — all rates, base IDR. Optional ?base=<currency> to present in any supported currency instead.
 - GET /rates/{currency}/ — cross-rates from any supported currency as base; optional ?symbols=USD,IDR to filter
 - GET /convert/ — convert an amount between two currencies. Use ?pair=USDIDR (BASEQUOTE) or ?from=USD&to=IDR. ?amount= is optional, defaults to 1.
+- POST /convert/batch/ — up to 50 conversions in one call, same params as /convert/ per item. Bad items return {index, error} alongside successful ones rather than failing the whole batch.
 - GET /rates/history/ — daily {date, rate} series for base->target. ?target= required, ?base= defaults to USD, ?from=/?to= (YYYY-MM-DD) default to the last 30 days.
 - GET /rates/fluctuation/ — start rate, end rate, absolute change, and percent change for base->target over a date range. Same params as /rates/history/.
-- GET /health/ — service health and data source
+- GET /health/ — service health, data source, and supported_currencies
+- GET /usage/ — {tier, used, limit, remaining} for the caller's own API key or portal session, auth required
 - POST /register/ — {"email": "you@example.com"} -> returns an API key immediately, no other fields required
 - GET /verify-email/{token}/ — the link sent at registration
 - GET/PATCH /profile/ — additional account fields (full_name, address), requires auth
@@ -17,7 +23,16 @@ Live currency exchange rates, conversion, and health monitoring for USD, EUR, GB
 ## Authentication
 
 Optional. Send `X-API-Key: <key>` to get the Starter rate limit (100/hour) instead of
-the guest limit (10/hour). No key is required to use any endpoint.
+the guest limit (10/hour). No key is required to use any endpoint. Commercial
+use is allowed on both tiers, no attribution required, no base-currency lock.
+
+## MCP server (for MCP-native agents)
+
+If your agent speaks MCP instead of raw HTTP (Claude Desktop, Claude Code),
+use the MCP server instead of calling these endpoints directly: 4 tools
+(get_rates, convert, get_history, get_fluctuation) that proxy this same API.
+See https://github.com/amirmarmul/exchange-rate-api/tree/master/mcp_server
+for install + client config.
 
 ## Full machine-readable spec
 
