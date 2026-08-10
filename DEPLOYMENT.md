@@ -179,5 +179,9 @@ python manage.py runserver
 Tests run in CI (GitHub Actions, Python 3.11 + Redis service) on every push/PR:
 
 ```bash
-python manage.py test
+python manage.py test accounts rates
 ```
+
+(Explicit app labels, not a bare `manage.py test` — Django's test runner
+otherwise also tries to discover `mcp_server/tests/`, which is pytest-based
+and has nothing to do with Django; see the MCP Server section of README.md.)
