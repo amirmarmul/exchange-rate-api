@@ -1,3 +1,4 @@
+import hmac
 from datetime import datetime, timedelta
 
 from rest_framework import status
@@ -311,7 +312,9 @@ def capture_snapshot_cron(request):
     favor of a single shared-secret check.
     """
     auth_header = request.META.get('HTTP_AUTHORIZATION', '')
-    if not settings.CRON_SECRET or auth_header != f'Bearer {settings.CRON_SECRET}':
+    # compare_digest (not ==) so a wrong guess can't be timed to learn how
+    # many leading characters of CRON_SECRET it got right.
+    if not settings.CRON_SECRET or not hmac.compare_digest(auth_header, f'Bearer {settings.CRON_SECRET}'):
         return Response({'error': 'unauthorized'}, status=status.HTTP_401_UNAUTHORIZED)
 
     result = capture_todays_snapshots()
