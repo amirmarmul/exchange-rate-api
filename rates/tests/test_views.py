@@ -212,6 +212,29 @@ class OpenApiSchemaTests(APITestCase):
         }
         self.assertIn('symbols', single_rate_params)
 
+    def test_public_endpoints_declare_response_examples(self):
+        """T1.4: an extend_schema `examples=[...]` list silently produces no
+        examples in the schema unless a `responses=` serializer is also
+        declared (drf-spectacular has nothing to attach the example to
+        otherwise) — this pins that each public endpoint has both.
+        """
+        response = self.client.get('/api/schema/?format=json')
+        schema = json.loads(response.content)
+
+        endpoints_and_codes = [
+            ('/api/v1/rates/', '200'),
+            ('/api/v1/rates/{currency}/', '200'),
+            ('/api/v1/convert/', '200'),
+            ('/api/v1/rates/history/', '200'),
+            ('/api/v1/rates/fluctuation/', '200'),
+            ('/api/v1/health/', '200'),
+            ('/api/v1/health/', '503'),
+        ]
+        for path, code in endpoints_and_codes:
+            response_schema = schema['paths'][path]['get']['responses'][code]
+            examples = response_schema.get('content', {}).get('application/json', {}).get('examples', {})
+            self.assertTrue(examples, f'{path} [{code}] has no response examples in the schema')
+
 
 FIXED_RATES_WITH_APAC = {
     'base': BASE_CURRENCY,

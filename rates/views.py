@@ -8,7 +8,7 @@ from rest_framework.response import Response
 from django.conf import settings
 from django.core.cache import cache
 from django.utils import timezone
-from drf_spectacular.utils import extend_schema, OpenApiParameter
+from drf_spectacular.utils import extend_schema, OpenApiParameter, OpenApiExample
 from drf_spectacular.types import OpenApiTypes
 
 from .services import (
@@ -80,6 +80,24 @@ def _parse_currency_range_params(request, all_currencies):
     return base_currency, target_currency, date_from, date_to, None
 
 
+@extend_schema(
+    responses=ExchangeRateSerializer,
+    examples=[
+        OpenApiExample(
+            'IDR-based rates',
+            summary='All rates, quoted against IDR (RATES_ENDPOINT_BASE)',
+            value={
+                'base': 'IDR',
+                'timestamp': '2026-08-10T06:00:00Z',
+                'rates': {'USD': 0.0000560, 'EUR': 0.0000485, 'JPY': 0.00884, 'SGD': 0.0000716},
+                'source': 'exchangerate-api.com',
+                'expires_at': '2026-08-10T07:00:00Z',
+            },
+            response_only=True,
+            status_codes=['200'],
+        ),
+    ],
+)
 @api_view(['GET'])
 def get_all_rates(request):
     """Get all supported exchange rates, quoted against RATES_ENDPOINT_BASE."""
@@ -97,24 +115,60 @@ def get_all_rates(request):
     return Response(serializer.data)
 
 
-@extend_schema(parameters=[
-    OpenApiParameter(
-        name='base', type=OpenApiTypes.STR, required=False,
-        description='Base currency the rate is quoted from. Defaults to USD.',
-    ),
-    OpenApiParameter(
-        name='target', type=OpenApiTypes.STR, required=True,
-        description='Target currency to quote the base against, e.g. IDR.',
-    ),
-    OpenApiParameter(
-        name='from', type=OpenApiTypes.STR, required=False,
-        description='Start date (YYYY-MM-DD), inclusive. Defaults to 30 days before `to`.',
-    ),
-    OpenApiParameter(
-        name='to', type=OpenApiTypes.STR, required=False,
-        description='End date (YYYY-MM-DD), inclusive. Defaults to today.',
-    ),
-])
+@extend_schema(
+    parameters=[
+        OpenApiParameter(
+            name='base', type=OpenApiTypes.STR, required=False,
+            description='Base currency the rate is quoted from. Defaults to USD.',
+            examples=[OpenApiExample('USD', value='USD')],
+        ),
+        OpenApiParameter(
+            name='target', type=OpenApiTypes.STR, required=True,
+            description='Target currency to quote the base against, e.g. IDR.',
+            examples=[OpenApiExample('IDR', value='IDR')],
+        ),
+        OpenApiParameter(
+            name='from', type=OpenApiTypes.STR, required=False,
+            description='Start date (YYYY-MM-DD), inclusive. Defaults to 30 days before `to`.',
+            examples=[OpenApiExample('2026-07-11', value='2026-07-11')],
+        ),
+        OpenApiParameter(
+            name='to', type=OpenApiTypes.STR, required=False,
+            description='End date (YYYY-MM-DD), inclusive. Defaults to today.',
+            examples=[OpenApiExample('2026-08-10', value='2026-08-10')],
+        ),
+    ],
+    responses=RateHistorySerializer,
+    examples=[
+        OpenApiExample(
+            'USD->IDR 3-day series',
+            summary='Daily USD->IDR rate over a short range',
+            value={
+                'base': 'USD', 'target': 'IDR',
+                'from_date': '2026-08-08', 'to_date': '2026-08-10',
+                'count': 3,
+                'data': [
+                    {'date': '2026-08-08', 'rate': 17800.0},
+                    {'date': '2026-08-09', 'rate': 17830.5},
+                    {'date': '2026-08-10', 'rate': 17862.19},
+                ],
+            },
+            response_only=True,
+            status_codes=['200'],
+        ),
+        OpenApiExample(
+            'No snapshots captured yet',
+            summary='Valid range, but capture_rate_snapshot has not run for it',
+            value={
+                'base': 'USD', 'target': 'IDR',
+                'from_date': '2026-08-08', 'to_date': '2026-08-10',
+                'count': 0, 'data': [],
+            },
+            response_only=True,
+            status_codes=['200'],
+        ),
+    ],
+)
 @api_view(['GET'])
 def get_rate_history(request):
     """Time series of a base->target rate, built from daily RateSnapshot rows.
@@ -144,24 +198,59 @@ def get_rate_history(request):
     return Response(serializer.data)
 
 
-@extend_schema(parameters=[
-    OpenApiParameter(
-        name='base', type=OpenApiTypes.STR, required=False,
-        description='Base currency the rate is quoted from. Defaults to USD.',
-    ),
-    OpenApiParameter(
-        name='target', type=OpenApiTypes.STR, required=True,
-        description='Target currency to quote the base against, e.g. IDR.',
-    ),
-    OpenApiParameter(
-        name='from', type=OpenApiTypes.STR, required=False,
-        description='Start date (YYYY-MM-DD), inclusive. Defaults to 30 days before `to`.',
-    ),
-    OpenApiParameter(
-        name='to', type=OpenApiTypes.STR, required=False,
-        description='End date (YYYY-MM-DD), inclusive. Defaults to today.',
-    ),
-])
+@extend_schema(
+    parameters=[
+        OpenApiParameter(
+            name='base', type=OpenApiTypes.STR, required=False,
+            description='Base currency the rate is quoted from. Defaults to USD.',
+            examples=[OpenApiExample('USD', value='USD')],
+        ),
+        OpenApiParameter(
+            name='target', type=OpenApiTypes.STR, required=True,
+            description='Target currency to quote the base against, e.g. IDR.',
+            examples=[OpenApiExample('IDR', value='IDR')],
+        ),
+        OpenApiParameter(
+            name='from', type=OpenApiTypes.STR, required=False,
+            description='Start date (YYYY-MM-DD), inclusive. Defaults to 30 days before `to`.',
+            examples=[OpenApiExample('2026-07-11', value='2026-07-11')],
+        ),
+        OpenApiParameter(
+            name='to', type=OpenApiTypes.STR, required=False,
+            description='End date (YYYY-MM-DD), inclusive. Defaults to today.',
+            examples=[OpenApiExample('2026-08-10', value='2026-08-10')],
+        ),
+    ],
+    responses=RateFluctuationSerializer,
+    examples=[
+        OpenApiExample(
+            'USD->IDR change over a month',
+            summary='IDR weakened ~0.3% against USD over the range',
+            value={
+                'base': 'USD', 'target': 'IDR',
+                'from_date': '2026-07-11', 'to_date': '2026-08-10',
+                'start_date': '2026-07-11', 'end_date': '2026-08-10',
+                'start_rate': 17800.0, 'end_rate': 17862.19,
+                'change': 62.19, 'change_pct': 0.35,
+            },
+            response_only=True,
+            status_codes=['200'],
+        ),
+        OpenApiExample(
+            'No snapshots captured yet',
+            summary='Valid range, but capture_rate_snapshot has not run for it',
+            value={
+                'base': 'USD', 'target': 'IDR',
+                'from_date': '2026-07-11', 'to_date': '2026-08-10',
+                'start_date': None, 'end_date': None,
+                'start_rate': None, 'end_rate': None,
+                'change': None, 'change_pct': None,
+            },
+            response_only=True,
+            status_codes=['200'],
+        ),
+    ],
+)
 @api_view(['GET'])
 def get_rate_fluctuation(request):
     """Start/end rate and absolute/percent change of a base->target rate
@@ -191,12 +280,29 @@ def get_rate_fluctuation(request):
     return Response(serializer.data)
 
 
-@extend_schema(parameters=[
-    OpenApiParameter(
-        name='symbols', type=OpenApiTypes.STR, required=False,
-        description='Comma-separated list of currencies to include, e.g. USD,IDR. Omit to return all.',
-    ),
-])
+@extend_schema(
+    parameters=[
+        OpenApiParameter(
+            name='symbols', type=OpenApiTypes.STR, required=False,
+            description='Comma-separated list of currencies to include, e.g. USD,IDR. Omit to return all.',
+            examples=[OpenApiExample('USD,IDR,JPY', value='USD,IDR,JPY')],
+        ),
+    ],
+    responses=SingleRateSerializer,
+    examples=[
+        OpenApiExample(
+            'EUR cross-rates',
+            summary='EUR as base, filtered to a few targets via ?symbols=',
+            value={
+                'currency': 'EUR',
+                'updated_at': '2026-08-10T06:00:00Z',
+                'rate': {'USD': 1.1547, 'IDR': 20627.94, 'JPY': 182.31},
+            },
+            response_only=True,
+            status_codes=['200'],
+        ),
+    ],
+)
 @api_view(['GET'])
 def get_single_rate(request, currency):
     """Get cross-rates for a specific base currency, e.g. EUR -> {USD, IDR, JPY, ...}."""
@@ -234,25 +340,43 @@ def get_single_rate(request, currency):
     return Response(serializer.data)
 
 
-@extend_schema(parameters=[
-    OpenApiParameter(
-        name='pair', type=OpenApiTypes.STR, required=False,
-        description='BASEQUOTE currency pair, e.g. USDIDR. Primary way to call this endpoint; '
-                    'wins over from/to if both are given.',
-    ),
-    OpenApiParameter(
-        name='from', type=OpenApiTypes.STR, required=False,
-        description='Source currency (alternative to pair). Defaults to USD.',
-    ),
-    OpenApiParameter(
-        name='to', type=OpenApiTypes.STR, required=False,
-        description='Target currency (alternative to pair). Required unless pair is given.',
-    ),
-    OpenApiParameter(
-        name='amount', type=OpenApiTypes.NUMBER, required=False,
-        description='Amount to convert. Defaults to 1.0.',
-    ),
-])
+@extend_schema(
+    parameters=[
+        OpenApiParameter(
+            name='pair', type=OpenApiTypes.STR, required=False,
+            description='BASEQUOTE currency pair, e.g. USDIDR. Primary way to call this endpoint; '
+                        'wins over from/to if both are given.',
+            examples=[OpenApiExample('USDIDR', value='USDIDR')],
+        ),
+        OpenApiParameter(
+            name='from', type=OpenApiTypes.STR, required=False,
+            description='Source currency (alternative to pair). Defaults to USD.',
+        ),
+        OpenApiParameter(
+            name='to', type=OpenApiTypes.STR, required=False,
+            description='Target currency (alternative to pair). Required unless pair is given.',
+        ),
+        OpenApiParameter(
+            name='amount', type=OpenApiTypes.NUMBER, required=False,
+            description='Amount to convert. Defaults to 1.0.',
+            examples=[OpenApiExample('100', value=100)],
+        ),
+    ],
+    responses=ConversionSerializer,
+    examples=[
+        OpenApiExample(
+            '100 USD to IDR',
+            summary='?pair=USDIDR&amount=100',
+            value={
+                'from_currency': 'USD', 'to_currency': 'IDR', 'pair': 'USDIDR',
+                'amount': 100.0, 'result': 1786219.0, 'rate': 17862.19,
+                'timestamp': '2026-08-10T06:00:00Z',
+            },
+            response_only=True,
+            status_codes=['200'],
+        ),
+    ],
+)
 @api_view(['GET'])
 def convert_currency(request):
     """Convert an amount between any two supported currencies.
@@ -321,6 +445,31 @@ def convert_currency(request):
     return Response(serializer.data)
 
 
+@extend_schema(
+    responses={200: HealthSerializer, 503: HealthSerializer},
+    examples=[
+        OpenApiExample(
+            'Healthy, live source',
+            value={
+                'status': 'ok', 'cache_healthy': True, 'source': 'exchangerate-api.com',
+                'last_update': '2026-08-10T06:00:00Z',
+                'supported_currencies': ['AED', 'AFN', 'ALL', '...'],
+            },
+            response_only=True,
+            status_codes=['200'],
+        ),
+        OpenApiExample(
+            'Degraded, running on hardcoded fallback',
+            value={
+                'status': 'degraded', 'cache_healthy': True, 'source': 'fallback',
+                'last_update': '2026-08-10T06:00:00Z',
+                'supported_currencies': ['AED', 'AFN', 'ALL', '...'],
+            },
+            response_only=True,
+            status_codes=['503'],
+        ),
+    ],
+)
 @api_view(['GET'])
 def health_check(request):
     """Check API health status."""

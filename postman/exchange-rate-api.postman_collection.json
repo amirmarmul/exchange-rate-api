@@ -1,0 +1,128 @@
+{
+  "info": {
+    "name": "Exchange Rate API",
+    "description": "Live currency exchange rates, conversion, and health monitoring across 165+ currencies. Base URL defaults to production; switch the `base_url` collection variable to `http://localhost:8000` for local dev. `api_key` is optional — omit it (or leave blank) to use the guest rate limit (10/hour); set it to your registered key for the Starter limit (100/hour). All requests are plain GET, no auth required to explore.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    {
+      "key": "base_url",
+      "value": "https://exchange-rate-api-amir-marmuls-projects-ecacadbf.vercel.app",
+      "description": "Swap to http://localhost:8000 for local dev (docker-compose up)"
+    },
+    {
+      "key": "api_key",
+      "value": "",
+      "description": "Optional. Register via POST /api/v1/register/ to get one; unlocks the Starter (100/hour) rate limit instead of the guest (10/hour) limit."
+    }
+  ],
+  "item": [
+    {
+      "name": "Get all rates (base IDR)",
+      "request": {
+        "method": "GET",
+        "header": [
+          {"key": "X-API-Key", "value": "{{api_key}}", "disabled": true}
+        ],
+        "url": {
+          "raw": "{{base_url}}/api/v1/rates/",
+          "host": ["{{base_url}}"],
+          "path": ["api", "v1", "rates", ""]
+        },
+        "description": "All supported currencies, quoted against IDR (the API's display base). Rates are USD-quoted internally and re-based for display, so IDR itself is excluded from the result."
+      }
+    },
+    {
+      "name": "Get single-currency cross-rates",
+      "request": {
+        "method": "GET",
+        "header": [
+          {"key": "X-API-Key", "value": "{{api_key}}", "disabled": true}
+        ],
+        "url": {
+          "raw": "{{base_url}}/api/v1/rates/EUR/?symbols=USD,IDR,JPY",
+          "host": ["{{base_url}}"],
+          "path": ["api", "v1", "rates", "EUR", ""],
+          "query": [
+            {"key": "symbols", "value": "USD,IDR,JPY", "description": "Optional comma-separated filter. Omit to get all 165+ currencies."}
+          ]
+        },
+        "description": "Cross-rates for any single currency used as the base, e.g. EUR -> {USD, IDR, JPY, ...}. Swap EUR in the path for any supported currency code."
+      }
+    },
+    {
+      "name": "Convert currency",
+      "request": {
+        "method": "GET",
+        "header": [
+          {"key": "X-API-Key", "value": "{{api_key}}", "disabled": true}
+        ],
+        "url": {
+          "raw": "{{base_url}}/api/v1/convert/?pair=USDIDR&amount=100",
+          "host": ["{{base_url}}"],
+          "path": ["api", "v1", "convert", ""],
+          "query": [
+            {"key": "pair", "value": "USDIDR", "description": "BASEQUOTE format, e.g. USDIDR"},
+            {"key": "amount", "value": "100", "description": "Optional, defaults to 1.0"}
+          ]
+        },
+        "description": "Convert an amount between any two supported currencies. Use ?pair=BASEQUOTE (shown here) or the equivalent ?from=USD&to=IDR form."
+      }
+    },
+    {
+      "name": "Rate history (30-day USD->IDR)",
+      "request": {
+        "method": "GET",
+        "header": [
+          {"key": "X-API-Key", "value": "{{api_key}}", "disabled": true}
+        ],
+        "url": {
+          "raw": "{{base_url}}/api/v1/rates/history/?target=IDR",
+          "host": ["{{base_url}}"],
+          "path": ["api", "v1", "rates", "history", ""],
+          "query": [
+            {"key": "base", "value": "USD", "description": "Optional, defaults to USD", "disabled": true},
+            {"key": "target", "value": "IDR"},
+            {"key": "from", "value": "2026-07-11", "description": "Optional, defaults to 30 days before `to`", "disabled": true},
+            {"key": "to", "value": "2026-08-10", "description": "Optional, defaults to today", "disabled": true}
+          ]
+        },
+        "description": "Daily USD->IDR rate series built from captured RateSnapshot rows. Empty `data` (not an error) if no days in range have been captured yet."
+      }
+    },
+    {
+      "name": "Rate fluctuation (30-day USD->IDR change)",
+      "request": {
+        "method": "GET",
+        "header": [
+          {"key": "X-API-Key", "value": "{{api_key}}", "disabled": true}
+        ],
+        "url": {
+          "raw": "{{base_url}}/api/v1/rates/fluctuation/?target=IDR",
+          "host": ["{{base_url}}"],
+          "path": ["api", "v1", "rates", "fluctuation", ""],
+          "query": [
+            {"key": "base", "value": "USD", "description": "Optional, defaults to USD", "disabled": true},
+            {"key": "target", "value": "IDR"},
+            {"key": "from", "value": "2026-07-11", "description": "Optional, defaults to 30 days before `to`", "disabled": true},
+            {"key": "to", "value": "2026-08-10", "description": "Optional, defaults to today", "disabled": true}
+          ]
+        },
+        "description": "Start rate, end rate, absolute change, and percent change of USD->IDR over the range. Null fields (not an error) if no days in range have been captured yet."
+      }
+    },
+    {
+      "name": "Health check",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "{{base_url}}/api/v1/health/",
+          "host": ["{{base_url}}"],
+          "path": ["api", "v1", "health", ""]
+        },
+        "description": "Service status, live data source, and the full supported-currency list. Returns 503 when running on the hardcoded fallback rates (both live upstream sources unreachable)."
+      }
+    }
+  ]
+}

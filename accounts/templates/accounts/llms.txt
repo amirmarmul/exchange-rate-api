@@ -7,6 +7,8 @@ Live currency exchange rates, conversion, and health monitoring for USD, EUR, GB
 - GET /rates/ — all rates, base IDR
 - GET /rates/{currency}/ — cross-rates from any supported currency as base; optional ?symbols=USD,IDR to filter
 - GET /convert/ — convert an amount between two currencies. Use ?pair=USDIDR (BASEQUOTE) or ?from=USD&to=IDR. ?amount= is optional, defaults to 1.
+- GET /rates/history/ — daily {date, rate} series for base->target. ?target= required, ?base= defaults to USD, ?from=/?to= (YYYY-MM-DD) default to the last 30 days.
+- GET /rates/fluctuation/ — start rate, end rate, absolute change, and percent change for base->target over a date range. Same params as /rates/history/.
 - GET /health/ — service health and data source
 - POST /register/ — {"email": "you@example.com"} -> returns an API key immediately, no other fields required
 - GET /verify-email/{token}/ — the link sent at registration

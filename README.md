@@ -185,6 +185,18 @@ USD, last 30 days). Populated by a daily snapshot job — see
 currency, bad date format, `from > to`, or a range over 365 days → `400`; a valid
 range with no data yet → `200` with an empty list.
 
+### 6. Rate Fluctuation
+
+```
+GET /api/v1/rates/fluctuation/?base=USD&target=IDR&from=2026-08-01&to=2026-08-10
+```
+
+Start rate, end rate, absolute change, and percent change for `base`→`target`
+over a date range (same defaults/validation as Historical Rates above, since
+it's built on the same captured snapshots). A valid range with no data yet
+returns `200` with `start_rate`/`end_rate`/`change`/`change_pct` all `null`
+rather than an error.
+
 ### Accounts
 
 - `POST /api/v1/register/` — register with an email, returns an API key (Starter tier, 7-day trial)
@@ -199,6 +211,9 @@ needed) via [drf-spectacular](https://drf-spectacular.readthedocs.io/):
 - **Swagger UI:** `/swagger/`
 - **Redoc:** `/redoc/`
 - **Raw OpenAPI 3 schema:** `/api/schema/`
+- **Postman collection:** [`postman/exchange-rate-api.postman_collection.json`](postman/exchange-rate-api.postman_collection.json)
+  — import into Postman, set the `base_url` variable, and every endpoint is
+  ready to run with realistic example params.
 
 Swagger UI/Redoc assets are bundled via `drf-spectacular-sidecar` + whitenoise
 (no external CDN dependency).
