@@ -3,8 +3,14 @@
   "functions": {
     "config/wsgi.py": {
       "maxDuration": 60
+    },
+    "api/mcp_endpoint.py": {
+      "maxDuration": 30
     }
   },
+  "rewrites": [
+    { "source": "/mcp", "destination": "/api/mcp_endpoint" }
+  ],
   "crons": [
     {
       "path": "/api/v1/internal/capture-snapshot/",
