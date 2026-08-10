@@ -179,11 +179,21 @@ REST_FRAMEWORK = {
     'DEFAULT_SCHEMA_CLASS': 'drf_spectacular.openapi.AutoSchema',
 }
 
-# Verification emails (Section 4b of the tiering PRD). Console backend for
-# now — dumps to server logs rather than delivering real mail; swap to
-# smtp.EmailBackend with real credentials before onboarding real users.
-EMAIL_BACKEND = 'django.core.mail.backends.console.EmailBackend'
-DEFAULT_FROM_EMAIL = 'noreply@exchange-rate-api.local'
+# Verification emails (Section 4b of the tiering PRD). SMTP backend when
+# EMAIL_HOST is set (production, e.g. Brevo); falls back to console (dumps
+# to server logs rather than delivering real mail) otherwise, same pattern
+# as DATABASE_URL/REDIS_URL — local dev/CI are unaffected.
+if os.environ.get('EMAIL_HOST'):
+    EMAIL_BACKEND = 'django.core.mail.backends.smtp.EmailBackend'
+    EMAIL_HOST = os.environ['EMAIL_HOST']
+    EMAIL_PORT = int(os.environ.get('EMAIL_PORT', '587'))
+    EMAIL_USE_TLS = os.environ.get('EMAIL_USE_TLS', 'True') == 'True'
+    EMAIL_HOST_USER = os.environ.get('EMAIL_HOST_USER', '')
+    EMAIL_HOST_PASSWORD = os.environ.get('EMAIL_HOST_PASSWORD', '')
+else:
+    EMAIL_BACKEND = 'django.core.mail.backends.console.EmailBackend'
+
+DEFAULT_FROM_EMAIL = os.environ.get('DEFAULT_FROM_EMAIL', 'noreply@exchange-rate-api.local')
 
 # drf-spectacular (OpenAPI schema + Swagger UI)
 SPECTACULAR_SETTINGS = {
