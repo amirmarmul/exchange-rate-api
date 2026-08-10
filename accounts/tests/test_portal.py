@@ -81,6 +81,32 @@ class MCPPageTests(TestCase):
         response = self.client.get('/')
         self.assertContains(response, reverse('mcp-page'))
 
+    def test_shows_rest_api_section(self):
+        response = self.client.get('/mcp/')
+        self.assertContains(response, 'REST API')
+        self.assertContains(response, 'Authentication')
+
+    def test_shows_guest_vs_key_curl_examples(self):
+        response = self.client.get('/mcp/')
+        self.assertContains(response, 'X-API-Key')
+        self.assertContains(response, '/api/v1/rates/')
+
+    def test_lists_all_rest_endpoints(self):
+        response = self.client.get('/mcp/')
+        for path in (
+            '/api/v1/rates/', '/api/v1/convert/', '/api/v1/convert/batch/',
+            '/api/v1/rates/history/', '/api/v1/rates/fluctuation/',
+            '/api/v1/health/', '/api/v1/usage/', '/api/v1/register/', '/api/v1/profile/',
+        ):
+            self.assertContains(response, path)
+
+    def test_links_to_swagger_redoc_postman_schema(self):
+        response = self.client.get('/mcp/')
+        self.assertContains(response, '/swagger/')
+        self.assertContains(response, '/redoc/')
+        self.assertContains(response, '/api/schema/')
+        self.assertContains(response, 'postman/exchange-rate-api.postman_collection.json')
+
 
 @LOCMEM_CACHE
 class StatusPageTests(TestCase):
