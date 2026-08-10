@@ -81,11 +81,18 @@ def _parse_currency_range_params(request, all_currencies):
 
 
 @extend_schema(
+    parameters=[
+        OpenApiParameter(
+            name='base', type=OpenApiTypes.STR, required=False,
+            description=f'Base currency to quote all rates against. Defaults to {RATES_ENDPOINT_BASE}.',
+            examples=[OpenApiExample('USD', value='USD')],
+        ),
+    ],
     responses=ExchangeRateSerializer,
     examples=[
         OpenApiExample(
             'IDR-based rates',
-            summary='All rates, quoted against IDR (RATES_ENDPOINT_BASE)',
+            summary='Default: all rates quoted against IDR (RATES_ENDPOINT_BASE)',
             value={
                 'base': 'IDR',
                 'timestamp': '2026-08-10T06:00:00Z',
@@ -96,17 +103,39 @@ def _parse_currency_range_params(request, all_currencies):
             response_only=True,
             status_codes=['200'],
         ),
+        OpenApiExample(
+            'USD-based rates',
+            summary='?base=USD',
+            value={
+                'base': 'USD',
+                'timestamp': '2026-08-10T06:00:00Z',
+                'rates': {'EUR': 0.866, 'GBP': 0.742, 'JPY': 157.88, 'IDR': 17862.19},
+                'source': 'exchangerate-api.com',
+                'expires_at': '2026-08-10T07:00:00Z',
+            },
+            response_only=True,
+            status_codes=['200'],
+        ),
     ],
 )
 @api_view(['GET'])
 def get_all_rates(request):
-    """Get all supported exchange rates, quoted against RATES_ENDPOINT_BASE."""
+    """Get all supported exchange rates, quoted against a base currency
+    (?base=, defaults to RATES_ENDPOINT_BASE)."""
+    all_currencies = SUPPORTED_CURRENCIES + [BASE_CURRENCY]
+    base_currency = request.query_params.get('base', RATES_ENDPOINT_BASE).upper()
+    if base_currency not in all_currencies:
+        return Response(
+            {'error': f'Currency {base_currency} not supported'},
+            status=status.HTTP_400_BAD_REQUEST
+        )
+
     rates = ExchangeRateService.get_rates()
     usd_rates = {**rates['rates'], BASE_CURRENCY: 1.0}
-    cross_rates = compute_cross_rates(usd_rates, RATES_ENDPOINT_BASE)
+    cross_rates = compute_cross_rates(usd_rates, base_currency)
 
     serializer = ExchangeRateSerializer({
-        'base': RATES_ENDPOINT_BASE,
+        'base': base_currency,
         'timestamp': rates['timestamp'],
         'rates': cross_rates,
         'source': rates['source'],
