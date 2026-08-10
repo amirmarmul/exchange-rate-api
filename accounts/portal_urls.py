@@ -3,6 +3,7 @@ from . import portal
 
 urlpatterns = [
     path('', portal.landing, name='landing'),
+    path('status/', portal.status_page, name='status-page'),
     path('llms.txt', portal.llms_txt, name='llms-txt'),
     path('accounts/register/', portal.register_page, name='portal-register'),
     path('accounts/login/', portal.login_page, name='portal-login'),

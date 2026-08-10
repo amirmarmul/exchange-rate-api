@@ -7,6 +7,7 @@ Django + DRF, deployed serverless on Vercel with Neon Postgres and Upstash Redis
 
 - **Base URL:** https://exchange-rate-api-amir-marmuls-projects-ecacadbf.vercel.app
 - **Interactive docs:** [`/swagger/`](https://exchange-rate-api-amir-marmuls-projects-ecacadbf.vercel.app/swagger/) · `/redoc/`
+- **Status page:** [`/status/`](https://exchange-rate-api-amir-marmuls-projects-ecacadbf.vercel.app/status/) — real recorded uptime, not a marketing number
 - **Operations & deploy guide:** [DEPLOYMENT.md](DEPLOYMENT.md)
 
 ```bash
@@ -22,6 +23,7 @@ curl https://exchange-rate-api-amir-marmuls-projects-ecacadbf.vercel.app/api/v1/
 ✅ **Currency Conversion** — convert between any supported currencies  
 ✅ **Caching** — 1-hour TTL with multi-source fetch + hardcoded fallback  
 ✅ **Health Check** — monitor API + cache status  
+✅ **Public status page** — daily-sampled uptime history at `/status/`  
 ✅ **Auto docs** — OpenAPI/Swagger, self-generated from the code  
 
 ## Quick Start

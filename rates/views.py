@@ -6,7 +6,6 @@ from rest_framework.decorators import api_view, authentication_classes, permissi
 from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 from django.conf import settings
-from django.core.cache import cache
 from django.utils import timezone
 from drf_spectacular.utils import extend_schema, OpenApiParameter, OpenApiExample
 from drf_spectacular.types import OpenApiTypes
@@ -14,6 +13,7 @@ from drf_spectacular.types import OpenApiTypes
 from .services import (
     ExchangeRateService, SUPPORTED_CURRENCIES, BASE_CURRENCY, RATES_ENDPOINT_BASE,
     compute_cross_rates, compute_history_series, compute_fluctuation, capture_todays_snapshots,
+    check_service_health, capture_health_check,
 )
 from .serializers import (
     ExchangeRateSerializer, SingleRateSerializer, ConversionSerializer, HealthSerializer,
@@ -473,39 +473,11 @@ def convert_currency(request):
 @api_view(['GET'])
 def health_check(request):
     """Check API health status."""
-    cache_healthy = True
-    last_update = None
-    source = None
-
-    try:
-        # Try to get cached rates
-        rates = cache.get(ExchangeRateService.CACHE_KEY)
-        if rates:
-            last_update = rates.get('timestamp')
-            source = rates.get('source')
-        else:
-            # Try to fetch fresh rates
-            rates = ExchangeRateService.get_rates()
-            last_update = rates.get('timestamp')
-            source = rates.get('source')
-    except Exception as e:
-        cache_healthy = False
-
-    # _fetch_rates() swallows API errors and returns hardcoded fallback data
-    # rather than raising, so a live-data outage never hits the except above —
-    # source == 'fallback' is what actually signals degraded service.
-    degraded = (not cache_healthy) or (source == 'fallback')
-
-    data = {
-        'status': 'degraded' if degraded else 'ok',
-        'cache_healthy': cache_healthy,
-        'source': source,
-        'last_update': last_update,
-        'supported_currencies': SUPPORTED_CURRENCIES
-    }
+    result = check_service_health()
+    data = {**result, 'supported_currencies': SUPPORTED_CURRENCIES}
 
     serializer = HealthSerializer(data)
-    status_code = status.HTTP_503_SERVICE_UNAVAILABLE if degraded else status.HTTP_200_OK
+    status_code = status.HTTP_503_SERVICE_UNAVAILABLE if result['status'] == 'degraded' else status.HTTP_200_OK
     return Response(serializer.data, status=status_code)
 
 
@@ -531,3 +503,22 @@ def capture_snapshot_cron(request):
 
     result = capture_todays_snapshots()
     return Response(result)
+
+
+@extend_schema(exclude=True)
+@api_view(['GET', 'POST'])
+@authentication_classes([])
+@permission_classes([AllowAny])
+@throttle_classes([])
+def capture_health_cron(request):
+    """Internal trigger for capture_health_check, meant for Vercel Cron.
+
+    Same shared-secret pattern as capture_snapshot_cron above — reuses the
+    existing CRON_SECRET rather than adding a second one.
+    """
+    auth_header = request.META.get('HTTP_AUTHORIZATION', '')
+    if not settings.CRON_SECRET or not hmac.compare_digest(auth_header, f'Bearer {settings.CRON_SECRET}'):
+        return Response({'error': 'unauthorized'}, status=status.HTTP_401_UNAUTHORIZED)
+
+    log = capture_health_check()
+    return Response({'checked_at': log.checked_at, 'status': log.status})
