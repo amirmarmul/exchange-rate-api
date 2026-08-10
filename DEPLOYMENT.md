@@ -1,261 +1,183 @@
-# Local Deployment & CI/CD Guide
+# Production Deployment & Operations Guide
 
-This guide covers setting up the exchange-rate-api for local deployment with automatic CI/CD updates.
+Everything you need to know to run and operate the Exchange Rate API in
+production.
 
-## Quick Start (3 Steps)
+## 🌐 Live
 
-### 1. Initial Deployment
+- **Base URL:** https://exchange-rate-api-amir-marmuls-projects-ecacadbf.vercel.app
+- **API root:** `/api/v1/`
+- **Interactive docs:** `/swagger/` · `/redoc/`
+- **Admin:** `/admin/`
+
+## Architecture
+
+The production stack is **serverless** and runs entirely on free tiers:
+
+```
+        GitHub push to `master`
+                 │  (auto-deploy)
+                 ▼
+        ┌──────────────────┐
+        │  Vercel Function │   Django (config.wsgi) as a serverless function
+        │  (Fluid compute) │   — HTTPS + custom domain automatic
+        └────────┬─────────┘
+                 │
+        ┌────────┴──────────────┐
+        ▼                       ▼
+  ┌───────────┐          ┌────────────┐
+  │   Neon    │          │  Upstash   │
+  │ Postgres  │          │   Redis    │   cache + rate-limit counters
+  └───────────┘          └────────────┘
+```
+
+| Layer | Provider | Free tier |
+|-------|----------|-----------|
+| Compute / hosting | **Vercel** (Hobby) | 100 GB bandwidth, 1M invocations/mo. *Non-commercial* |
+| Database | **Neon** Postgres | 0.5 GB, 100 CU-h/mo, no expiry |
+| Cache / throttle store | **Upstash** Redis | 256 MB, 500k commands/mo |
+| Email (transactional) | **Mailtrap** (Sandbox) | See [Email](#email) |
+
+> **Important — Vercel is serverless, not Docker.** Vercel *ignores* the
+> `Dockerfile` / `docker-compose.yml` / `entrypoint.sh` in this repo (those are
+> for local dev only). It runs `config/wsgi.py` as a function. That has three
+> consequences baked into the config: (1) the DB and cache **must** be external
+> (sqlite can't persist on serverless), (2) migrations run in the **build step**
+> not on container start, and (3) background work runs via **Vercel Cron**, not a
+> worker process.
+
+## Deploy flow
+
+Deployment is automatic: **push to `master` → Vercel builds & deploys.** The
+build is driven by `buildCommand` in `vercel.json`:
+
+```
+pip install -r requirements.txt
+  && python manage.py collectstatic --noinput
+  && DATABASE_URL=${DATABASE_URL_UNPOOLED:-$DATABASE_URL} python manage.py migrate --noinput
+  && python manage.py ensure_admin
+```
+
+So every deploy: installs deps → collects static → **runs migrations** → ensures
+the admin user exists. All steps are idempotent and safe to run on every deploy.
+
+## Environment variables
+
+Set in **Vercel → Settings → Environment Variables** (Production):
+
+| Variable | Required | Purpose |
+|----------|----------|---------|
+| `SECRET_KEY` | ✅ | Django cryptographic signing key (use a fresh strong value) |
+| `DEBUG` | ✅ | `False` in production |
+| `ALLOWED_HOSTS` | ✅ | `.vercel.app` (+ any custom domain) |
+| `DATABASE_URL` | ✅ | Neon **pooled** connection string (`...-pooler...`, `?sslmode=require`) — used at runtime |
+| `DATABASE_URL_UNPOOLED` | optional | Neon **direct** (non-pooled) string; used only by the build's `migrate` step. Falls back to `DATABASE_URL` if unset (pooled migrate works too). |
+| `REDIS_URL` | ✅ | Upstash Redis URL (`rediss://...`) — cache + throttling |
+| `CRON_SECRET` | ✅ | Shared secret protecting the snapshot cron endpoint |
+| `EMAIL_HOST` | ✅ (for email) | SMTP host. When unset, email falls back to console (logs only) |
+| `EMAIL_PORT` | optional | Default `587` |
+| `EMAIL_USE_TLS` | optional | Default `True` |
+| `EMAIL_HOST_USER` / `EMAIL_HOST_PASSWORD` | ✅ (for email) | SMTP credentials |
+| `DEFAULT_FROM_EMAIL` | recommended | From address on outgoing mail |
+| `ADMIN_EMAIL` / `ADMIN_PASSWORD` | bootstrap only | Create the first superuser (see [Admin](#admin)). Remove `ADMIN_PASSWORD` after first success. |
+
+> **After changing any env var you must Redeploy** — Vercel only picks up env
+> changes on a new build (Deployments → ⋯ → Redeploy).
+
+## Database (Neon Postgres)
+
+- Runtime uses the **pooled** connection (`DATABASE_URL`); `CONN_MAX_AGE=0` is set
+  deliberately — on serverless every invocation is a fresh process, so persistent
+  connections would just exhaust Neon's connection limit. Pooling is handled by
+  Neon's pooler, not Django.
+- Migrations run automatically in the build. To run one manually against prod,
+  pull the env locally (`vercel env pull`) and `python manage.py migrate`.
+
+## Cache & rate limiting (Upstash Redis)
+
+- Backs both the 1-hour rates cache and the DRF throttle counters.
+- **Tiers:** guest **10 req/hr** (no key) · Starter **100 req/hr** (with
+  `X-API-Key`). Exceeding a tier returns `429`.
+
+## Cron (daily rate snapshots)
+
+- `vercel.json` registers a **daily** cron (00:00 UTC) that hits
+  `POST /api/v1/internal/capture-snapshot/` with `Authorization: Bearer <CRON_SECRET>`.
+- This persists one `RateSnapshot` per currency per day, which powers
+  `GET /api/v1/rates/history/`. History stays empty until the first capture runs.
+- **Run it manually** (e.g. to seed history today):
+  ```bash
+  curl -X POST "$BASE_URL/api/v1/internal/capture-snapshot/" \
+       -H "Authorization: Bearer $CRON_SECRET"
+  ```
+- Note: Vercel **Hobby** crons run at most **once per day** — which matches this
+  daily job.
+
+## Email
+
+Currently wired to **Mailtrap Sandbox** (`sandbox.smtp.mailtrap.io`): verification
+/ magic-link emails are **captured in the Mailtrap virtual inbox, not delivered to
+real users.** Good for testing the flow.
+
+**To deliver to real users:** switch to Mailtrap **Email Sending**
+(`live.smtp.mailtrap.io`), which requires verifying a sending **domain** (SPF/DKIM
+DNS records). Then update `EMAIL_HOST` + credentials + `DEFAULT_FROM_EMAIL` (an
+address at the verified domain) and redeploy.
+
+Email is sent synchronously inside the register/login request — fine for MVP
+volume (well under Vercel's 60s function limit). If latency becomes an issue,
+switch to an API email backend (e.g. `django-anymail`).
+
+## Admin
+
+The first superuser is bootstrapped by the idempotent `ensure_admin` management
+command (run in the build), driven by `ADMIN_EMAIL` / `ADMIN_PASSWORD`.
+
+- Log in at `/admin/` using the **email as the username**.
+- The command **never resets an existing user's password**, so changing the
+  password via `/admin/` survives future deploys.
+- **After the admin exists, remove `ADMIN_PASSWORD`** from Vercel env (the hashed
+  password is safe in the DB; the command no-ops without the env var). No redeploy
+  required.
+
+## Common operations
+
+| Task | How |
+|------|-----|
+| Deploy a change | Merge to `master` → auto-deploys |
+| Change an env var | Update in Vercel → **Redeploy** |
+| Run a new migration | Auto-runs on next deploy (build step) |
+| Seed history now | `curl` the capture endpoint (see [Cron](#cron-daily-rate-snapshots)) |
+| Read runtime logs | Vercel → the deployment → **Runtime Logs** |
+| Make the API public | Vercel → Settings → **Deployment Protection → Vercel Authentication → off** for Production |
+
+## Gotchas (learned in this deployment)
+
+- **Deployment Protection / Vercel Authentication** blocks the public API (302 →
+  `vercel.com/sso-api`) until disabled for Production.
+- **Migrations must be in the build** — Vercel never runs the Docker entrypoint,
+  so a provisioned-but-unmigrated Neon returns 500 on any DB endpoint.
+- **sqlite is impossible** on Vercel (ephemeral filesystem) — external Postgres
+  only.
+- Vercel Hobby is **non-commercial**; monitor invocation/CU usage as traffic grows.
+
+---
+
+## Local development
+
+The Docker path still works for local dev (uses sqlite + a local Redis container):
 
 ```bash
-cd /home/amirmarmul/.buzz/REPOS/exchange-rate-api
-./deploy.sh
+docker-compose up --build          # API at http://localhost:8000/api/v1/
+# or without Docker:
+python3 -m venv venv && source venv/bin/activate
+pip install -r requirements.txt
+python manage.py migrate
+python manage.py runserver
 ```
 
-This will:
-- Stop any existing containers
-- Build the Docker image
-- Start the API container
-- Verify the API is running
-
-The API will be available at: **http://localhost:8000/api/v1/**
-
-### 2. Start the CI/CD Watcher
-
-In a new terminal:
+Tests run in CI (GitHub Actions, Python 3.11 + Redis service) on every push/PR:
 
 ```bash
-cd /home/amirmarmul/.buzz/REPOS/exchange-rate-api
-./watch.sh
+python manage.py test
 ```
-
-This watcher will:
-- Monitor for changes in Python files, Dockerfile, and requirements
-- Automatically rebuild the Docker image on changes
-- Restart the container
-- Run health checks to ensure the API stays online
-- Log all activity to `ci-cd.log`
-
-### 3. Make Changes & Watch Them Deploy
-
-Edit any Python files, requirements.txt, or Docker config. The watcher will:
-1. Detect the change
-2. Rebuild the image
-3. Restart the container
-4. Verify health
-5. Log the entire process
-
-## Project Structure
-
-```
-exchange-rate-api/
-├── deploy.sh          # One-time deployment script
-├── watch.sh           # CI/CD watcher for auto-updates
-├── DEPLOYMENT.md      # This file
-├── docker-compose.yml # Docker setup
-├── Dockerfile         # Image definition
-├── requirements.txt   # Python dependencies
-├── manage.py          # Django CLI
-├── config/            # Django config
-├── rates/             # API app
-└── .git/              # Git repository
-```
-
-## Git Workflow
-
-All changes are tracked in git:
-
-```bash
-# See changes
-git status
-
-# Commit changes
-git add <file>
-git commit -m "your commit message"
-
-# View history
-git log --oneline
-```
-
-The watcher will auto-deploy on git-committed changes.
-
-## Health Monitoring
-
-Check API health anytime:
-
-```bash
-curl http://localhost:8000/api/v1/health/
-```
-
-Expected response:
-```json
-{
-  "status": "ok",
-  "cache_healthy": true,
-  "last_update": "2026-08-07T10:00:00Z",
-  "supported_currencies": ["EUR", "GBP", "JPY", "SGD", "IDR"]
-}
-```
-
-## Always-Running Setup
-
-The API is configured to stay up 24/7 on this machine with no manual restarts:
-
-- **`restart: always`** on both `web` and `redis` services in `docker-compose.yml` — Docker restarts either container automatically if it crashes or exits, and restarts it again after the machine reboots (regardless of whether it was manually stopped before shutdown).
-- **Docker daemon starts on boot** — `systemctl is-enabled docker` is already `enabled` on this machine, so `dockerd` comes up automatically at boot and re-launches any container with a `restart: always` policy.
-
-Net effect: once `./deploy.sh` has been run once, the API survives crashes, container restarts, and full PC reboots with zero manual steps. No alerting is configured — check status manually via `docker-compose ps` or `curl http://localhost:8000/api/v1/health/`.
-
-## Docker Management
-
-### View running containers
-
-```bash
-docker ps | grep exchange-rate
-```
-
-### View logs
-
-```bash
-# Tail live logs
-docker-compose logs -f web
-
-# Last 50 lines
-docker-compose logs web | tail -50
-```
-
-### Restart manually
-
-```bash
-docker-compose restart web
-```
-
-### Stop all services
-
-```bash
-docker-compose down
-```
-
-### Rebuild everything from scratch
-
-```bash
-docker-compose down
-./deploy.sh
-```
-
-## Troubleshooting
-
-### CI/CD Watcher Not Detecting Changes
-
-**Solution 1:** Install inotify-tools for faster change detection:
-```bash
-sudo apt-get install inotify-tools
-```
-
-**Solution 2:** Use polling mode (slower, always available):
-- The watcher automatically falls back to polling if inotify is not available
-- Polling checks every 5 seconds
-
-### API Not Responding (503 error)
-
-1. Check container status:
-```bash
-docker-compose ps
-```
-
-2. View logs:
-```bash
-docker-compose logs web
-```
-
-3. Restart:
-```bash
-docker-compose restart web
-```
-
-### Port 8000 Already in Use
-
-Find and stop the process:
-```bash
-sudo lsof -i :8000
-sudo kill -9 <PID>
-```
-
-Or use a different port:
-```bash
-docker-compose -f docker-compose.yml -f docker-compose.override.yml up -d
-# Edit docker-compose.override.yml to map to a different port
-```
-
-## Advanced: Manual Testing
-
-### Test via curl
-
-```bash
-# Get all rates
-curl http://localhost:8000/api/v1/rates/
-
-# Convert currency
-curl "http://localhost:8000/api/v1/convert/?from=USD&to=EUR&amount=100"
-
-# Check health
-curl http://localhost:8000/api/v1/health/
-```
-
-### Test via Python
-
-```python
-import requests
-
-# Test convert endpoint
-resp = requests.get(
-    'http://localhost:8000/api/v1/convert/',
-    params={'from': 'USD', 'to': 'EUR', 'amount': 50}
-)
-print(resp.json())
-```
-
-## Persistent Monitoring (Optional)
-
-To keep the watcher running even after closing the terminal, use a terminal multiplexer:
-
-### Using tmux
-
-```bash
-tmux new-session -d -s "exchange-rate-watcher" "cd /home/amirmarmul/.buzz/REPOS/exchange-rate-api && ./watch.sh"
-```
-
-Check status:
-```bash
-tmux attach-session -t "exchange-rate-watcher"
-```
-
-Kill session:
-```bash
-tmux kill-session -t "exchange-rate-watcher"
-```
-
-### Using screen
-
-```bash
-screen -S exchange-rate-watcher -d -m bash -c "cd /home/amirmarmul/.buzz/REPOS/exchange-rate-api && ./watch.sh"
-```
-
-## Key Files
-
-| File | Purpose |
-|------|---------|
-| `deploy.sh` | Initial one-time deployment |
-| `watch.sh` | CI/CD watcher for auto-updates |
-| `docker-compose.yml` | Multi-container orchestration |
-| `Dockerfile` | Python/Django image definition |
-| `.gitignore` | Files to exclude from git |
-| `ci-cd.log` | Watcher activity log |
-
-## Summary
-
-- **Deploy once:** `./deploy.sh`
-- **Watch for changes:** `./watch.sh` (in another terminal)
-- **Commit changes:** `git commit ...`
-- **That's it!** The watcher auto-rebuilds and restarts
-
-Your exchange-rate-api is now running with continuous deployment. 🚀

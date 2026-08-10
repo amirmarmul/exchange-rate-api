@@ -1,16 +1,28 @@
 # Exchange Rate API
 
-A simple, production-ready REST API for getting real-time exchange rates. Built with Django and Docker.
+A production-ready REST API for real-time currency exchange rates. Built with
+Django + DRF, deployed serverless on Vercel with Neon Postgres and Upstash Redis.
+
+## 🌐 Live
+
+- **Base URL:** https://exchange-rate-api-amir-marmuls-projects-ecacadbf.vercel.app
+- **Interactive docs:** [`/swagger/`](https://exchange-rate-api-amir-marmuls-projects-ecacadbf.vercel.app/swagger/) · `/redoc/`
+- **Operations & deploy guide:** [DEPLOYMENT.md](DEPLOYMENT.md)
+
+```bash
+curl https://exchange-rate-api-amir-marmuls-projects-ecacadbf.vercel.app/api/v1/rates/
+```
 
 ## Features
 
-✅ **Live Exchange Rates** — USD to EUR, GBP, JPY, SGD, IDR  
-✅ **Caching** — 1-hour TTL with fallback to hardcoded rates  
-✅ **Rate Limiting** — 100 requests/hour per IP to prevent abuse  
-✅ **Multiple Data Sources** — Primary + fallback API for reliability  
-✅ **Currency Conversion** — Convert USD amounts to supported currencies  
-✅ **Health Check** — Monitor API and cache status  
-✅ **Docker Ready** — Ship anywhere with a single container  
+✅ **Live Exchange Rates** — 15 currencies (USD base + EUR, GBP, JPY, SGD, IDR, AUD, NZD, HKD, CNY, INR, KRW, MYR, THB, PHP)  
+✅ **Tiered access** — guest 10 req/hr (no key) · Starter 100 req/hr (with `X-API-Key`)  
+✅ **Self-serve accounts** — email registration + verification + magic-link portal  
+✅ **Historical / time-series rates** — daily snapshots via `/rates/history/`  
+✅ **Currency Conversion** — convert between any supported currencies  
+✅ **Caching** — 1-hour TTL with multi-source fetch + hardcoded fallback  
+✅ **Health Check** — monitor API + cache status  
+✅ **Auto docs** — OpenAPI/Swagger, self-generated from the code  
 
 ## Quick Start
 
@@ -151,7 +163,7 @@ GET /api/v1/health/
   "cache_healthy": true,
   "source": "exchangerate-api.com",
   "last_update": "2026-08-07T10:00:00Z",
-  "supported_currencies": ["EUR", "GBP", "JPY", "SGD", "IDR"]
+  "supported_currencies": ["EUR", "GBP", "JPY", "SGD", "IDR", "AUD", "NZD", "HKD", "CNY", "INR", "KRW", "MYR", "THB", "PHP"]
 }
 ```
 
@@ -160,6 +172,24 @@ both the primary and secondary exchange rate APIs are unreachable and the
 API is serving hardcoded rates — or when the cache layer itself is
 unreachable. `source` reflects where the current rates came from:
 `exchangerate-api.com`, `open.er-api.com`, or `fallback`.
+
+### 5. Historical Rates
+
+```
+GET /api/v1/rates/history/?base=USD&target=IDR&from=2026-08-01&to=2026-08-10
+```
+
+Returns a daily `{date, rate}` time series for `base`→`target` (defaults: base
+USD, last 30 days). Populated by a daily snapshot job — see
+[DEPLOYMENT.md](DEPLOYMENT.md#cron-daily-rate-snapshots). Validation: unknown
+currency, bad date format, `from > to`, or a range over 365 days → `400`; a valid
+range with no data yet → `200` with an empty list.
+
+### Accounts
+
+- `POST /api/v1/register/` — register with an email, returns an API key (Starter tier, 7-day trial)
+- `GET /api/v1/verify-email/{token}/` — verify your email from the link sent on registration
+- `GET|PATCH /api/v1/profile/` — view/update your profile (auth via `X-API-Key`)
 
 ## API Documentation
 
@@ -170,27 +200,31 @@ needed) via [drf-spectacular](https://drf-spectacular.readthedocs.io/):
 - **Redoc:** `/redoc/`
 - **Raw OpenAPI 3 schema:** `/api/schema/`
 
-All Swagger UI/Redoc assets are served locally (via `drf-spectacular-sidecar`
-+ whitenoise), not from a CDN — consistent with this deployment running
-fully on-PC without depending on outside network access.
+Swagger UI/Redoc assets are bundled via `drf-spectacular-sidecar` + whitenoise
+(no external CDN dependency).
 
 ## Supported Currencies
 
-- **EUR** — Euro
-- **GBP** — British Pound
-- **JPY** — Japanese Yen
-- **SGD** — Singapore Dollar
-- **IDR** — Indonesian Rupiah
+15 currencies, USD as the canonical base:
 
-All rates are relative to **USD (US Dollar)** as the base currency.
+- **EUR** Euro · **GBP** British Pound · **JPY** Japanese Yen · **SGD** Singapore Dollar · **IDR** Indonesian Rupiah
+- **AUD** Australian Dollar · **NZD** New Zealand Dollar · **HKD** Hong Kong Dollar · **CNY** Chinese Yuan · **INR** Indian Rupee
+- **KRW** South Korean Won · **MYR** Malaysian Ringgit · **THB** Thai Baht · **PHP** Philippine Peso · **USD** US Dollar
 
-## Rate Limiting
+Any supported currency can be used as the base (e.g. `/rates/EUR/`).
 
-The API enforces rate limiting to prevent abuse:
+## Authentication & Rate Limiting
 
-- **Limit:** 100 requests per hour per IP
-- **Status Code:** 429 (Too Many Requests) when exceeded
-- **Response Header:** `Retry-After` indicates seconds to wait
+The API is tiered:
+
+| Tier | Auth | Limit |
+|------|------|-------|
+| **Guest** | none | 10 requests / hour per IP |
+| **Starter** | `X-API-Key` header | 100 requests / hour |
+
+Get a free Starter key: `POST /api/v1/register/` with `{ "email": "you@example.com" }`
+returns your `api_key`. Send it as `X-API-Key: <key>` on requests. Exceeding a
+tier's limit returns `429 Too Many Requests`.
 
 ## Caching Strategy
 
@@ -213,38 +247,23 @@ All errors return appropriate HTTP status codes:
 
 ## Deployment
 
-### Docker Container
+**Production runs on Vercel (serverless) + Neon Postgres + Upstash Redis and is
+already live** — see **[DEPLOYMENT.md](DEPLOYMENT.md)** for the full operations
+guide (architecture, env vars, migrations, cron, email, admin, runbook).
+
+Deploys are automatic: push to `master` → Vercel builds (installs deps, runs
+`collectstatic` + `migrate` + `ensure_admin`) and deploys, with automatic HTTPS.
+
+### Local development
 
 ```bash
-# Build the image
-docker build -t exchange-rate-api .
-
-# Run the container
-docker run -p 8000:8000 exchange-rate-api
-
-# With docker-compose
-docker-compose up -d
+docker-compose up --build   # API at http://localhost:8000/api/v1/
 ```
 
-### Environment Variables
-
-Create a `.env` file or set these variables:
-
-```
-DEBUG=False
-SECRET_KEY=your-secret-key-change-in-production
-ALLOWED_HOSTS=localhost,127.0.0.1,yourdomain.com
-```
-
-### Production Deployment
-
-For production, use:
-
-- **Reverse Proxy:** nginx or Apache
-- **Cache:** Redis for distributed caching
-- **Database:** PostgreSQL (optional, not needed for this API)
-- **Monitoring:** Add logging and metrics collection
-- **HTTPS:** Enable SSL/TLS
+Local dev uses sqlite + a local Redis container and only needs `SECRET_KEY`,
+`DEBUG`, `ALLOWED_HOSTS` (see `.env.example`). Production additionally requires
+`DATABASE_URL`, `REDIS_URL`, `CRON_SECRET`, and the `EMAIL_*` vars —
+all documented in [DEPLOYMENT.md](DEPLOYMENT.md#environment-variables).
 
 ## Testing the API
 
