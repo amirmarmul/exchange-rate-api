@@ -183,6 +183,56 @@ class ExchangeRateServiceFallbackChainTests(TestCase):
 
 
 @LOCMEM_CACHE
+class OpenExchangeRatesSourceTests(TestCase):
+    """OpenExchangeRates is preferred ahead of the keyless sources only when
+    OPENEXCHANGERATES_APP_ID is configured; otherwise the chain is unchanged."""
+
+    def setUp(self):
+        from django.core.cache import cache
+        cache.clear()
+        self.addCleanup(cache.clear)
+
+    def _mock_response(self, rates):
+        response = Mock()
+        response.raise_for_status = Mock()
+        response.json.return_value = {'rates': rates}
+        return response
+
+    @override_settings(OPENEXCHANGERATES_APP_ID='test-app-id')
+    @patch('rates.services.requests.get')
+    def test_openexchangerates_preferred_when_app_id_set(self, mock_get):
+        mock_get.return_value = self._mock_response({'EUR': 0.88})
+        rates = ExchangeRateService.get_rates()
+        self.assertEqual(rates['source'], 'openexchangerates.org')
+        self.assertEqual(rates['rates']['EUR'], 0.88)
+        # First (and only) call hits the OXR endpoint with the app_id param.
+        args, kwargs = mock_get.call_args
+        self.assertEqual(args[0], ExchangeRateService.OPENEXCHANGERATES_API)
+        self.assertEqual(kwargs['params'], {'app_id': 'test-app-id'})
+        mock_get.assert_called_once()
+
+    @override_settings(OPENEXCHANGERATES_APP_ID='test-app-id')
+    @patch('rates.services.requests.get')
+    def test_openexchangerates_failure_falls_back_to_keyless_primary(self, mock_get):
+        mock_get.side_effect = [
+            Exception('oxr down'),
+            self._mock_response({'EUR': 0.9}),
+        ]
+        rates = ExchangeRateService.get_rates()
+        self.assertEqual(rates['source'], 'exchangerate-api.com')
+        self.assertEqual(mock_get.call_count, 2)
+
+    @override_settings(OPENEXCHANGERATES_APP_ID='')
+    @patch('rates.services.requests.get')
+    def test_openexchangerates_skipped_when_app_id_unset(self, mock_get):
+        mock_get.return_value = self._mock_response({'EUR': 0.9})
+        rates = ExchangeRateService.get_rates()
+        self.assertEqual(rates['source'], 'exchangerate-api.com')
+        self.assertEqual(mock_get.call_args[0][0], ExchangeRateService.PRIMARY_API)
+        mock_get.assert_called_once()
+
+
+@LOCMEM_CACHE
 class APACCurrencyExpansionTests(TestCase):
     """The 9-currency APAC addition: all 15 currencies must have a fallback
     value and be listed as supported, with KRW grouped for low precision

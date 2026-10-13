@@ -43,6 +43,14 @@ ALLOWED_HOSTS = os.environ.get('ALLOWED_HOSTS', 'localhost,127.0.0.1').split(','
 # endpoint always 401s until this is explicitly set in the environment.
 CRON_SECRET = os.environ.get('CRON_SECRET', '')
 
+# OpenExchangeRates App ID. When set, it becomes the preferred live rate
+# source ahead of the two keyless public APIs (see
+# rates/services.py::ExchangeRateService._fetch_rates). Empty by default so
+# local/CI runs fall back to the existing keyless sources unchanged. This is
+# a secret — set it in the environment (Vercel env / local .env), never in
+# the repo. The free plan is USD-base only, which matches BASE_CURRENCY.
+OPENEXCHANGERATES_APP_ID = os.environ.get('OPENEXCHANGERATES_APP_ID', '')
+
 
 # Application definition
 
